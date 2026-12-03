@@ -1,0 +1,245 @@
+import { CheckBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { AppState } from "state.slint";
+import { AppButton, Avatar, Card, Icon } from "widgets.slint";
+
+component Overlay inherits Rectangle {
+    background: Theme.overlay;
+    TouchArea { }
+}
+
+component DialogCard inherits Card {
+    width: min(460px, parent.width - 40px);
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000040;
+    drop-shadow-offset-y: 10px;
+}
+
+export component IncomingDialog inherits Overlay {
+    property <bool> trust: false;
+    property <bool> code-ok: false;
+    DialogCard {
+        height: layout.preferred-height;
+        layout := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            HorizontalLayout {
+                alignment: center;
+                Avatar { initials: AppState.incoming-initials; size: 72px; }
+            }
+            Text {
+                text: AppState.incoming-peer + " wants to send you";
+                font-size: 14px;
+                color: Theme.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Text {
+                text: AppState.incoming-title;
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.text;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Text {
+                text: AppState.incoming-detail;
+                font-size: 12px;
+                color: Theme.muted;
+                horizontal-alignment: center;
+            }
+            if AppState.incoming-names != "" : Rectangle {
+                border-radius: Theme.radius;
+                background: Theme.surface-2;
+                height: names.preferred-height + 16px;
+                names := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: AppState.incoming-names;
+                    font-size: 12px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+            if AppState.incoming-text != "" : Rectangle {
+                border-radius: Theme.radius;
+                background: Theme.surface-2;
+                height: min(140px, msg.preferred-height + 20px);
+                clip: true;
+                msg := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: AppState.incoming-text;
+                    font-size: 13px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Icon { glyph: Icons.shield; font-size: 13px; color: AppState.incoming-trusted ? Theme.success : Theme.muted; }
+                Text {
+                    text: AppState.incoming-trusted ? "Trusted device" : "Verification code  " + AppState.incoming-code;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: AppState.incoming-trusted ? Theme.success : Theme.text;
+                }
+            }
+            if !AppState.incoming-trusted : VerticalLayout {
+                spacing: 6px;
+                if AppState.incoming-need-code : CheckBox {
+                    text: "The same code is shown on the sending PC";
+                    checked <=> root.code-ok;
+                }
+                CheckBox {
+                    text: "Always accept from this device";
+                    checked <=> root.trust;
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                AppButton {
+                    horizontal-stretch: 1;
+                    text: "Decline";
+                    clicked => { AppState.incoming-respond(false, false); root.trust = false; root.code-ok = false; }
+                }
+                AppButton {
+                    horizontal-stretch: 1;
+                    kind: 1;
+                    text: "Accept";
+                    enabled: AppState.incoming-trusted || !AppState.incoming-need-code || root.code-ok;
+                    clicked => { AppState.incoming-respond(true, root.trust); root.trust = false; root.code-ok = false; }
+                }
+            }
+            if AppState.incoming-queue != "" : Text {
+                text: AppState.incoming-queue;
+                font-size: 11px;
+                color: Theme.muted;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+export component TextDialog inherits Overlay {
+    DialogCard {
+        height: layout.preferred-height;
+        layout := VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 10px;
+                Icon { glyph: Icons.text; color: Theme.accent; }
+                Text { text: "Text from " + AppState.text-from; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide; }
+            }
+            TextEdit {
+                height: 180px;
+                text: AppState.text-body;
+                read-only: true;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                AppButton { text: "Close"; clicked => { AppState.close-text(); } }
+                AppButton { kind: 1; icon: Icons.copy; text: "Copy"; clicked => { AppState.copy-text(AppState.text-body); } }
+            }
+        }
+    }
+}
+
+export component ComposeDialog inherits Overlay {
+    DialogCard {
+        height: layout.preferred-height;
+        layout := VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            Text { text: "Send text to " + AppState.compose-peer-name; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide; }
+            Text { text: "Links, notes, passwords… it arrives encrypted."; font-size: 12px; color: Theme.muted; }
+            input := TextEdit {
+                height: 160px;
+                text <=> AppState.compose-text;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                AppButton { text: "Cancel"; clicked => { AppState.compose-visible = false; } }
+                AppButton {
+                    kind: 1;
+                    icon: Icons.send;
+                    text: "Send";
+                    enabled: AppState.compose-text != "";
+                    clicked => {
+                        AppState.send-text(AppState.compose-peer-id, AppState.compose-text);
+                        AppState.compose-visible = false;
+                        AppState.compose-text = "";
+                    }
+                }
+            }
+        }
+    }
+    init => { input.focus(); }
+}
+
+export component ManualDialog inherits Overlay {
+    DialogCard {
+        height: layout.preferred-height;
+        layout := VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            Text { text: "Add a device by address"; font-size: 16px; font-weight: 700; color: Theme.text; }
+            Text {
+                text: "Enter the other PC's IP address (shown in its Sharee settings), e.g. 192.168.1.20 or 192.168.1.20:47800.";
+                font-size: 12px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            addr := LineEdit {
+                placeholder-text: "192.168.1.20";
+                text <=> AppState.manual-address;
+                accepted => { AppState.add-manual(AppState.manual-address); AppState.manual-visible = false; }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                AppButton { text: "Cancel"; clicked => { AppState.manual-visible = false; } }
+                AppButton {
+                    kind: 1;
+                    text: "Add";
+                    enabled: AppState.manual-address != "";
+                    clicked => { AppState.add-manual(AppState.manual-address); AppState.manual-visible = false; }
+                }
+            }
+        }
+    }
+    init => { addr.focus(); }
+}
+
+export component InviteDialog inherits Overlay {
+    DialogCard {
+        height: layout.preferred-height;
+        layout := VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 10px;
+                Icon { glyph: Icons.direct; color: Theme.accent; font-size: 20px; }
+                Text { text: AppState.invite-peer + " wants to connect"; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide; }
+            }
+            Text {
+                text: "You're not on the same network, so Sharee can open a direct Wi-Fi link. This PC will leave its current Wi-Fi during the transfer and reconnect automatically afterwards.";
+                font-size: 12px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                AppButton { text: "Not now"; clicked => { AppState.invite-respond(false); } }
+                AppButton { kind: 1; text: "Connect"; clicked => { AppState.invite-respond(true); } }
+            }
+        }
+    }
+}

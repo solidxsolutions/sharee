@@ -1,0 +1,43 @@
+[package]
+name = "sharee-platform-win"
+description = "Windows radios and shell integration for Sharee (BLE, Wi-Fi Direct, Bluetooth RFCOMM, toasts)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sharee-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+hex.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+windows = { version = "0.58", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Storage_Streams",
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_Advertisement",
+    "Devices_Enumeration",
+    "Devices_Radios",
+    "Devices_WiFiDirect",
+    "Security_Credentials",
+    "UI_Notifications",
+    "Data_Xml_Dom",
+    "Win32_Foundation",
+    "Win32_System_Com",
+] }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_Networking_WinSock",
+    "Win32_Devices_Bluetooth",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Threading",
+] }

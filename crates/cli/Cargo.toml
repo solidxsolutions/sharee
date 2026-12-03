@@ -1,0 +1,23 @@
+[package]
+name = "sharee-cli"
+description = "Headless Sharee: serve, discover, send, benchmark and radio diagnostics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sharee-cli"
+path = "src/main.rs"
+
+[dependencies]
+sharee-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tempfile.workspace = true
+hex.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sharee-platform-win.workspace = true

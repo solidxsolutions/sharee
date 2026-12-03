@@ -1,0 +1,62 @@
+// Colours, sizes and the icon font. `dark` is driven from Rust (Settings › Theme).
+
+export global Theme {
+    in-out property <bool> dark: false;
+
+    out property <color> bg: dark ? #17171a : #f4f5f8;
+    out property <color> sidebar: dark ? #1e1e22 : #eceef3;
+    out property <color> surface: dark ? #25252b : #ffffff;
+    out property <color> surface-hover: dark ? #2d2d34 : #f6f7fb;
+    out property <color> surface-2: dark ? #2b2b31 : #f1f3f7;
+    out property <color> border: dark ? #34343c : #e3e6ec;
+    out property <color> text: dark ? #f3f3f5 : #14161b;
+    out property <color> muted: dark ? #9d9da8 : #697080;
+    out property <color> faint: dark ? #6d6d78 : #a3a9b6;
+    out property <color> accent: #3b82f6;
+    out property <color> accent-hover: #2f6fdc;
+    out property <color> accent-2: #06b6d4;
+    out property <color> accent-soft: dark ? #1d3354 : #e3edff;
+    out property <color> accent-text: dark ? #8db8ff : #2563eb;
+    out property <color> danger: #e5484d;
+    out property <color> danger-soft: dark ? #3b1d20 : #fde8e8;
+    out property <color> success: #22a55a;
+    out property <color> success-soft: dark ? #173426 : #e3f6ea;
+    out property <color> warning: #e8a317;
+    out property <color> warning-soft: dark ? #3a2e12 : #fdf3dc;
+    out property <color> overlay: dark ? #000000a8 : #0f172a66;
+
+    out property <length> radius: 10px;
+    out property <length> radius-lg: 14px;
+    out property <string> icons: "Segoe Fluent Icons";
+}
+
+// Segoe Fluent Icons code points.
+export global Icons {
+    out property <string> nearby: "\u{E701}";
+    out property <string> wifi: "\u{E701}";
+    out property <string> bluetooth: "\u{E702}";
+    out property <string> ethernet: "\u{E839}";
+    out property <string> transfers: "\u{E8AB}";
+    out property <string> history: "\u{E81C}";
+    out property <string> settings: "\u{E713}";
+    out property <string> upload: "\u{E898}";
+    out property <string> download: "\u{E896}";
+    out property <string> folder: "\u{E8B7}";
+    out property <string> file: "\u{E8A5}";
+    out property <string> text: "\u{E8BD}";
+    out property <string> copy: "\u{E8C8}";
+    out property <string> close: "\u{E711}";
+    out property <string> check: "\u{E73E}";
+    out property <string> pause: "\u{E769}";
+    out property <string> play: "\u{E768}";
+    out property <string> retry: "\u{E72C}";
+    out property <string> open: "\u{E8E5}";
+    out property <string> shield: "\u{E83D}";
+    out property <string> info: "\u{E946}";
+    out property <string> warning: "\u{E7BA}";
+    out property <string> laptop: "\u{E7F8}";
+    out property <string> add: "\u{E710}";
+    out property <string> delete: "\u{E74D}";
+    out property <string> direct: "\u{E8EE}";
+    out property <string> send: "\u{E724}";
+}

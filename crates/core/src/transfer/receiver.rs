@@ -1,0 +1,738 @@
+//! Incoming transfers: policy check → user prompt → prepare files → receive chunks on
+//! any number of streams → verify → rename into place.
+
+use anyhow::{anyhow, bail, Context, Result};
+use base64::Engine as _;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::fs::{File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{oneshot, Notify};
+use tokio::time::timeout;
+
+use crate::engine::{Decision, End, EngineEvent, IncomingRequest, Inner, LinkKind, TransferState};
+use crate::identity::{verification_code, DeviceId, Fingerprint};
+use crate::protocol::*;
+use crate::settings::{ConflictPolicy, ReceiveMode};
+use crate::stream::BoxStream;
+use crate::transfer::bitmap::Bitmap;
+use crate::transfer::sanitize::{sanitize_rel_path, unique_path};
+use crate::transfer::{chunk_count, chunk_len, fileio, TransferCtl, PAUSED_REASON};
+
+const PART_EXT: &str = "sharee-part";
+
+pub(crate) struct RecvItem {
+    offer: OfferItem,
+    rel: PathBuf,
+    part: PathBuf,
+    file: Mutex<Option<Arc<File>>>,
+    bitmap: Mutex<Bitmap>,
+    n_chunks: u32,
+    skip: bool,
+    unsaved: AtomicU32,
+}
+
+pub(crate) struct Incoming {
+    pub ctl: Arc<TransferCtl>,
+    peer_fp: Fingerprint,
+    peer_hex: String,
+    root: PathBuf,
+    chunk_size: u32,
+    items: Vec<RecvItem>,
+    remaining: AtomicU64,
+    active_streams: AtomicUsize,
+    notify: Notify,
+    error: Mutex<Option<String>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Sidecar {
+    sender: String,
+    size: u64,
+    mtime: u64,
+    chunk_size: u32,
+    done: String,
+}
+
+fn part_path(full: &Path) -> PathBuf {
+    let mut s = full.as_os_str().to_owned();
+    s.push(".");
+    s.push(PART_EXT);
+    PathBuf::from(s)
+}
+
+fn sidecar_path(part: &Path) -> PathBuf {
+    let mut s = part.as_os_str().to_owned();
+    s.push(".json");
+    PathBuf::from(s)
+}
+
+fn load_sidecar(part: &Path, sender: &str, it: &OfferItem, chunk_size: u32) -> Option<Bitmap> {
+    let text = std::fs::read_to_string(sidecar_path(part)).ok()?;
+    let sc: Sidecar = serde_json::from_str(&text).ok()?;
+    if sc.sender != sender || sc.size != it.size || sc.mtime != it.mtime || sc.chunk_size != chunk_size {
+        return None;
+    }
+    let len = std::fs::metadata(part).ok()?.len();
+    if len != it.size {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(sc.done).ok()?;
+    Bitmap::from_bytes(bytes, chunk_count(it.size, chunk_size))
+}
+
+impl Incoming {
+    fn save_sidecar(&self, item: &RecvItem) {
+        let bm = item.bitmap.lock().clone();
+        let sc = Sidecar {
+            sender: self.peer_hex.clone(),
+            size: item.offer.size,
+            mtime: item.offer.mtime,
+            chunk_size: self.chunk_size,
+            done: base64::engine::general_purpose::STANDARD.encode(bm.as_bytes()),
+        };
+        if let Ok(t) = serde_json::to_string(&sc) {
+            let _ = std::fs::write(sidecar_path(&item.part), t);
+        }
+    }
+
+    fn fail(&self, msg: String) {
+        let mut e = self.error.lock();
+        if e.is_none() {
+            *e = Some(msg);
+        }
+        drop(e);
+        self.notify.notify_waiters();
+    }
+
+    async fn receive_chunk<R: AsyncRead + Unpin + ?Sized>(
+        self: &Arc<Self>,
+        h: ChunkHeader,
+        r: &mut R,
+    ) -> Result<()> {
+        let item = self
+            .items
+            .get(h.item as usize)
+            .ok_or_else(|| anyhow!("chunk for unknown item"))?;
+        if item.offer.kind != ItemKind::File || h.index >= item.n_chunks {
+            bail!("chunk out of range");
+        }
+        let expect = chunk_len(item.offer.size, self.chunk_size, h.index);
+        if h.raw_len as u64 != expect || h.len > self.chunk_size + 4096 {
+            bail!("chunk has the wrong size");
+        }
+        let mut data = vec![0u8; h.len as usize];
+        r.read_exact(&mut data).await?;
+        if item.skip {
+            bail!("received data for a skipped file");
+        }
+        if item.bitmap.lock().get(h.index) {
+            return Ok(()); // duplicate (harmless)
+        }
+        let file = item
+            .file
+            .lock()
+            .clone()
+            .ok_or_else(|| anyhow!("file already closed"))?;
+        let offset = h.index as u64 * self.chunk_size as u64;
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let raw = if h.compressed {
+                lz4_flex::block::decompress(&data, h.raw_len as usize)
+                    .map_err(|e| anyhow!("corrupt compressed chunk: {e}"))?
+            } else {
+                data
+            };
+            if raw.len() != h.raw_len as usize || blake3::hash(&raw).as_bytes() != &h.hash {
+                bail!("chunk failed the integrity check");
+            }
+            fileio::write_all_at(&file, &raw, offset).context("writing to disk")?;
+            Ok(())
+        })
+        .await??;
+
+        let newly = {
+            let mut b = item.bitmap.lock();
+            let was = b.get(h.index);
+            b.set(h.index);
+            !was
+        };
+        if newly {
+            self.ctl.add_progress(h.raw_len as u64);
+            let left = self.remaining.fetch_sub(1, Ordering::AcqRel) - 1;
+            if item.unsaved.fetch_add(1, Ordering::AcqRel) + 1 >= 32 {
+                item.unsaved.store(0, Ordering::Release);
+                self.save_sidecar(item);
+            }
+            if left == 0 {
+                self.notify.notify_waiters();
+            }
+        }
+        Ok(())
+    }
+
+    /// Closes files and keeps partial data for a later resume.
+    fn keep_partials(&self) {
+        for it in &self.items {
+            if it.offer.kind == ItemKind::File && !it.skip {
+                it.file.lock().take();
+                if !it.bitmap.lock().is_complete() || it.n_chunks == 0 {
+                    self.save_sidecar(it);
+                }
+            }
+        }
+    }
+
+    /// Closes files and deletes partial data (receiver cancelled).
+    fn discard_partials(&self) {
+        for it in &self.items {
+            if it.offer.kind == ItemKind::File && !it.skip {
+                it.file.lock().take();
+                let _ = std::fs::remove_file(&it.part);
+                let _ = std::fs::remove_file(sidecar_path(&it.part));
+            }
+        }
+    }
+
+    /// Moves every completed part file into place. Returns top-level saved paths.
+    fn finalize(&self, policy: ConflictPolicy) -> Result<Vec<PathBuf>> {
+        let mut tops: Vec<PathBuf> = Vec::new();
+        let mut push_top = |p: PathBuf| {
+            if !tops.contains(&p) {
+                tops.push(p);
+            }
+        };
+        for it in &self.items {
+            let dest = self.root.join(&it.rel);
+            let single = it.rel.components().count() == 1;
+            match it.offer.kind {
+                ItemKind::Dir => {
+                    std::fs::create_dir_all(&dest)?;
+                    if single {
+                        push_top(dest);
+                    }
+                }
+                ItemKind::File if it.skip => {
+                    if single {
+                        push_top(dest);
+                    }
+                }
+                ItemKind::File => {
+                    if !it.bitmap.lock().is_complete() {
+                        bail!("{} is incomplete", it.offer.path);
+                    }
+                    if let Some(f) = it.file.lock().take() {
+                        if it.offer.mtime > 0 {
+                            let _ = f.set_modified(UNIX_EPOCH + Duration::from_secs(it.offer.mtime));
+                        }
+                        drop(f);
+                    }
+                    let target = match policy {
+                        ConflictPolicy::Overwrite if !dest.is_dir() => dest.clone(),
+                        _ => unique_path(&dest),
+                    };
+                    rename_retry(&it.part, &target)
+                        .with_context(|| format!("saving {}", target.display()))?;
+                    let _ = std::fs::remove_file(sidecar_path(&it.part));
+                    if single {
+                        push_top(target);
+                    } else if let Some(first) = it.rel.components().next() {
+                        push_top(self.root.join(first.as_os_str()));
+                    }
+                }
+            }
+        }
+        Ok(tops)
+    }
+}
+
+fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut last = None;
+    for i in 0..10 {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = Some(e);
+                // Antivirus scanners briefly lock new files on Windows.
+                std::thread::sleep(Duration::from_millis(50 * (i + 1)));
+            }
+        }
+    }
+    Err(last.unwrap())
+}
+
+fn prepare(
+    root: &Path,
+    offer: &Offer,
+    peer_hex: &str,
+    policy: ConflictPolicy,
+) -> Result<Vec<RecvItem>> {
+    let mut items = Vec::with_capacity(offer.items.len());
+    if !offer.items.is_empty() {
+        std::fs::create_dir_all(root).with_context(|| format!("creating {}", root.display()))?;
+    }
+    for it in &offer.items {
+        let rel = sanitize_rel_path(&it.path)
+            .ok_or_else(|| anyhow!("refused unsafe path in offer: {:?}", it.path))?;
+        let full = root.join(&rel);
+        if !full.starts_with(root) {
+            bail!("refused path outside the save folder");
+        }
+        match it.kind {
+            ItemKind::Dir => items.push(RecvItem {
+                offer: it.clone(),
+                rel,
+                part: full,
+                file: Mutex::new(None),
+                bitmap: Mutex::new(Bitmap::new(0)),
+                n_chunks: 0,
+                skip: false,
+                unsaved: AtomicU32::new(0),
+            }),
+            ItemKind::File => {
+                let n = chunk_count(it.size, offer.chunk_size);
+                if let Some(p) = full.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                let part = part_path(&full);
+                if policy == ConflictPolicy::Skip && full.exists() {
+                    items.push(RecvItem {
+                        offer: it.clone(),
+                        rel,
+                        part,
+                        file: Mutex::new(None),
+                        bitmap: Mutex::new(Bitmap::full(n)),
+                        n_chunks: n,
+                        skip: true,
+                        unsaved: AtomicU32::new(0),
+                    });
+                    continue;
+                }
+                let resumed = load_sidecar(&part, peer_hex, it, offer.chunk_size);
+                let file = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(&part)
+                    .with_context(|| format!("creating {}", part.display()))?;
+                if resumed.is_none() {
+                    file.set_len(0)?;
+                }
+                // Pre-allocates the space (fails early when the disk is full).
+                file.set_len(it.size).context("not enough disk space")?;
+                items.push(RecvItem {
+                    offer: it.clone(),
+                    rel,
+                    part,
+                    file: Mutex::new(Some(Arc::new(file))),
+                    bitmap: Mutex::new(resumed.unwrap_or_else(|| Bitmap::new(n))),
+                    n_chunks: n,
+                    skip: false,
+                    unsaved: AtomicU32::new(0),
+                });
+            }
+        }
+    }
+    Ok(items)
+}
+
+fn validate(o: &Offer) -> Result<()> {
+    if o.items.len() > 2_000_000 {
+        bail!("offer has too many items");
+    }
+    if !(64 * 1024..=64 * 1024 * 1024).contains(&o.chunk_size) {
+        bail!("unsupported chunk size");
+    }
+    let sum: u64 = o
+        .items
+        .iter()
+        .filter(|i| i.kind == ItemKind::File)
+        .map(|i| i.size)
+        .sum();
+    if sum != o.total_bytes {
+        bail!("offer sizes do not add up");
+    }
+    if o.text.as_ref().map(|t| t.len() > 1_000_000).unwrap_or(false) {
+        bail!("text too long");
+    }
+    Ok(())
+}
+
+/// Signature of an offer's content, used to auto-accept a resumed (paused) transfer.
+fn offer_signature(o: &Offer) -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    for i in &o.items {
+        h.update(i.path.as_bytes());
+        h.update(&i.size.to_le_bytes());
+        h.update(&i.mtime.to_le_bytes());
+    }
+    *h.finalize().as_bytes()
+}
+
+pub(crate) async fn handle_control(
+    inner: Arc<Inner>,
+    stream: BoxStream,
+    peer_fp: Fingerprint,
+    hello: Hello,
+    link: LinkKind,
+) -> Result<()> {
+    let (mut rd, mut wr) = tokio::io::split(stream);
+    send_frame(&mut wr, &Frame::Hello(inner.hello(Role::Control))).await?;
+    let offer = match timeout(Duration::from_secs(30), read_frame(&mut rd)).await?? {
+        Frame::Offer(o) => o,
+        f => bail!("expected an offer, got {f:?}"),
+    };
+    if let Err(e) = validate(&offer) {
+        let _ = send_frame(&mut wr, &Frame::Decline { reason: format!("{e}") }).await;
+        return Err(e);
+    }
+    let peer_id = DeviceId::from_fingerprint(&peer_fp);
+    let settings = inner.settings.read().clone();
+    let trusted = inner.trust.lock().is_trusted(&peer_fp);
+    let mode = settings.effective_receive_mode();
+    let decline = |reason: &str| Frame::Decline {
+        reason: reason.to_string(),
+    };
+    if mode == ReceiveMode::Off {
+        send_frame(&mut wr, &decline("Receiving is turned off on this device")).await?;
+        return Ok(());
+    }
+    if mode == ReceiveMode::TrustedOnly && !trusted {
+        send_frame(&mut wr, &decline("This device only accepts files from trusted devices")).await?;
+        return Ok(());
+    }
+
+    let file_items: Vec<&OfferItem> = offer
+        .items
+        .iter()
+        .filter(|i| i.kind == ItemKind::File)
+        .collect();
+    let names: Vec<String> = {
+        let mut tops: Vec<String> = Vec::new();
+        for i in &offer.items {
+            let t = i.path.split('/').next().unwrap_or("").to_string();
+            if !tops.contains(&t) {
+                tops.push(t);
+            }
+            if tops.len() >= 6 {
+                break;
+            }
+        }
+        tops
+    };
+    let title = if offer.items.is_empty() {
+        "Text".to_string()
+    } else if names.len() == 1 && file_items.len() <= 1 {
+        names[0].clone()
+    } else if names.len() == 1 {
+        format!("{} ({} files)", names[0], file_items.len())
+    } else {
+        format!("{} files", file_items.len())
+    };
+
+    let sig = offer_signature(&offer);
+    let resume_root = inner.take_resume_token(&peer_fp, &sig);
+    let decision = if (trusted && settings.auto_accept_trusted) || resume_root.is_some() {
+        Decision {
+            accept: true,
+            trust: trusted,
+            save_dir: resume_root,
+        }
+    } else {
+        let (tx, rx) = oneshot::channel();
+        inner.pending.lock().insert(offer.transfer, tx);
+        inner.emit(EngineEvent::Incoming(IncomingRequest {
+            transfer: offer.transfer,
+            peer_id,
+            peer_name: hello.name.clone(),
+            trusted,
+            code: verification_code(&inner.identity.fingerprint, &peer_fp),
+            title: title.clone(),
+            file_count: file_items.len(),
+            total_bytes: offer.total_bytes,
+            names: names.clone(),
+            text: offer.text.clone(),
+            link,
+            ask_save_location: settings.ask_save_location,
+        }));
+        let d = tokio::select! {
+            d = rx => d.unwrap_or_else(|_| Decision::decline()),
+            _ = read_frame(&mut rd) => {
+                // Sender cancelled or disconnected while we were asking.
+                inner.pending.lock().remove(&offer.transfer);
+                inner.emit(EngineEvent::IncomingWithdrawn(offer.transfer));
+                return Ok(());
+            }
+            _ = tokio::time::sleep(Duration::from_secs(120)) => {
+                inner.pending.lock().remove(&offer.transfer);
+                inner.emit(EngineEvent::IncomingWithdrawn(offer.transfer));
+                Decision::decline()
+            }
+        };
+        d
+    };
+    if !decision.accept {
+        send_frame(&mut wr, &decline("Declined")).await?;
+        return Ok(());
+    }
+    if decision.trust && !trusted {
+        inner.trust.lock().add(&peer_fp, &hello.name);
+    }
+
+    let root = decision.save_dir.unwrap_or_else(|| settings.save_dir.clone());
+    let ctl = Arc::new(TransferCtl::new(
+        offer.transfer,
+        true,
+        hello.name.clone(),
+        title,
+        link,
+    ));
+    *ctl.peer_fp.lock() = Some(peer_fp);
+    ctl.total.store(offer.total_bytes, Ordering::Relaxed);
+    inner.register(ctl.clone(), Some(peer_id), Vec::new());
+
+    let peer_hex = hex::encode(peer_fp);
+    let prep = {
+        let root = root.clone();
+        let offer = offer.clone();
+        let peer_hex = peer_hex.clone();
+        let policy = settings.conflict_policy;
+        tokio::task::spawn_blocking(move || prepare(&root, &offer, &peer_hex, policy)).await?
+    };
+    let items = match prep {
+        Ok(i) => i,
+        Err(e) => {
+            let _ = send_frame(&mut wr, &Frame::Decline { reason: format!("Receiver error: {e:#}") }).await;
+            inner.finish(&ctl, End::Failed(format!("{e:#}")), Vec::new()).await;
+            return Ok(());
+        }
+    };
+
+    let mut have = Vec::new();
+    let mut remaining = 0u64;
+    let mut already = 0u64;
+    for (i, it) in items.iter().enumerate() {
+        if it.offer.kind != ItemKind::File {
+            continue;
+        }
+        let bm = it.bitmap.lock();
+        for c in 0..it.n_chunks {
+            if bm.get(c) {
+                already += chunk_len(it.offer.size, offer.chunk_size, c);
+            } else {
+                remaining += 1;
+            }
+        }
+        if it.skip || bm.count() > 0 {
+            have.push(ItemHave {
+                item: i as u32,
+                skip: it.skip,
+                done: if it.skip { Vec::new() } else { bm.as_bytes().to_vec() },
+            });
+        }
+    }
+    ctl.done.store(already, Ordering::Relaxed);
+
+    let inc = Arc::new(Incoming {
+        ctl: ctl.clone(),
+        peer_fp,
+        peer_hex,
+        root: root.clone(),
+        chunk_size: offer.chunk_size,
+        items,
+        remaining: AtomicU64::new(remaining),
+        active_streams: AtomicUsize::new(0),
+        notify: Notify::new(),
+        error: Mutex::new(None),
+    });
+    inner.incoming.lock().insert(offer.transfer, inc.clone());
+
+    let streams = if settings.parallel_streams > 0 {
+        settings.parallel_streams
+    } else {
+        8
+    };
+    send_frame(&mut wr, &Frame::Accept(Accept { have, streams })).await?;
+    if let Some(text) = &offer.text {
+        inner.emit(EngineEvent::TextReceived {
+            from: hello.name.clone(),
+            text: text.clone(),
+        });
+    }
+    ctl.set_state(TransferState::Transferring);
+
+    let end = receive_until_done(&inc, &mut rd, &mut wr).await;
+    inner.incoming.lock().remove(&offer.transfer);
+
+    let (end, paths) = match end {
+        Ok(()) => {
+            ctl.set_state(TransferState::Finishing);
+            let inc2 = inc.clone();
+            let policy = settings.conflict_policy;
+            match tokio::task::spawn_blocking(move || inc2.finalize(policy)).await? {
+                Ok(paths) => {
+                    let _ = send_frame(&mut wr, &Frame::Complete { ok: true, message: String::new() }).await;
+                    (End::Done, paths)
+                }
+                Err(e) => {
+                    let msg = format!("{e:#}");
+                    let _ = send_frame(&mut wr, &Frame::Complete { ok: false, message: msg.clone() }).await;
+                    (End::Failed(msg), Vec::new())
+                }
+            }
+        }
+        Err(end) => {
+            let inc2 = inc.clone();
+            let discard = ctl.user_cancelled.load(Ordering::Acquire);
+            let paused = matches!(&end, End::Cancelled(r) if r == PAUSED_REASON);
+            let _ = tokio::task::spawn_blocking(move || {
+                if discard {
+                    inc2.discard_partials()
+                } else {
+                    inc2.keep_partials()
+                }
+            })
+            .await;
+            if paused {
+                inner.add_resume_token(peer_fp, sig, root);
+            }
+            (end, Vec::new())
+        }
+    };
+    let _ = wr.shutdown().await;
+    inner.finish(&ctl, end, paths).await;
+    Ok(())
+}
+
+/// Reads the control stream until the sender says AllSent and every chunk has arrived.
+async fn receive_until_done<R, W>(inc: &Arc<Incoming>, rd: &mut R, wr: &mut W) -> std::result::Result<(), End>
+where
+    R: AsyncRead + Unpin,
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    let ctl = &inc.ctl;
+    let fail = |e: anyhow::Error| -> End {
+        let remote = ctl.remote_reason.lock().clone();
+        if let Some(r) = remote {
+            End::Cancelled(r)
+        } else {
+            End::Failed(format!("{e:#}"))
+        }
+    };
+    loop {
+        tokio::select! {
+            f = read_frame(rd) => match f {
+                Ok(Frame::Chunk(h)) => {
+                    if let Err(e) = inc.receive_chunk(h, rd).await {
+                        let _ = send_frame(wr, &Frame::Cancel { reason: format!("Receiver error: {e:#}") }).await;
+                        return Err(fail(e));
+                    }
+                }
+                Ok(Frame::StreamDone) | Ok(Frame::Ping) => {}
+                Ok(Frame::AllSent) => break,
+                Ok(Frame::Cancel { reason }) => {
+                    *ctl.remote_reason.lock() = Some(reason.clone());
+                    ctl.cancel.cancel();
+                    return Err(End::Cancelled(reason));
+                }
+                Ok(other) => return Err(End::Failed(format!("Protocol error: unexpected {other:?}"))),
+                Err(e) => return Err(End::Failed(format!("Connection lost: {e}"))),
+            },
+            _ = ctl.cancel.cancelled() => {
+                let reason = ctl.cancel_reason();
+                let _ = send_frame(wr, &Frame::Cancel { reason: reason.clone() }).await;
+                return Err(End::Cancelled(reason));
+            }
+            // A data stream failed (it sets `error` and notifies).
+            _ = inc.notify.notified() => {}
+        }
+        let err = inc.error.lock().clone();
+        if let Some(e) = err {
+            let _ = send_frame(wr, &Frame::Cancel { reason: format!("Receiver error: {e}") }).await;
+            return Err(End::Failed(e));
+        }
+    }
+
+    // All sent: wait for data streams to drain.
+    let mut last_left = u64::MAX;
+    let mut last_change = Instant::now();
+    loop {
+        let left = inc.remaining.load(Ordering::Acquire);
+        if left == 0 {
+            return Ok(());
+        }
+        let err = inc.error.lock().clone();
+        if let Some(e) = err {
+            let _ = send_frame(wr, &Frame::Cancel { reason: format!("Receiver error: {e}") }).await;
+            return Err(End::Failed(e));
+        }
+        if left != last_left {
+            last_left = left;
+            last_change = Instant::now();
+        } else if last_change.elapsed() > Duration::from_secs(30) {
+            let msg = format!("{left} pieces never arrived");
+            let _ = send_frame(wr, &Frame::Complete { ok: false, message: msg.clone() }).await;
+            return Err(End::Failed(msg));
+        }
+        tokio::select! {
+            _ = inc.notify.notified() => {}
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+            _ = ctl.cancel.cancelled() => {
+                let reason = ctl.cancel_reason();
+                let _ = send_frame(wr, &Frame::Cancel { reason: reason.clone() }).await;
+                return Err(End::Cancelled(reason));
+            }
+        }
+    }
+}
+
+pub(crate) async fn handle_data(
+    inner: Arc<Inner>,
+    mut stream: BoxStream,
+    peer_fp: Fingerprint,
+    transfer: TransferId,
+) -> Result<()> {
+    // The control handler registers the transfer just before sending Accept; a data
+    // stream can race it by a few milliseconds.
+    let mut inc = None;
+    for _ in 0..50 {
+        if let Some(i) = inner.incoming.lock().get(&transfer).cloned() {
+            inc = Some(i);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let inc = inc.ok_or_else(|| anyhow!("data stream for unknown transfer {transfer}"))?;
+    if inc.peer_fp != peer_fp {
+        bail!("data stream from a different device was rejected");
+    }
+    inc.active_streams.fetch_add(1, Ordering::AcqRel);
+    let r: Result<()> = async {
+        loop {
+            tokio::select! {
+                f = read_frame(&mut stream) => match f? {
+                    Frame::Chunk(h) => inc.receive_chunk(h, &mut stream).await?,
+                    Frame::StreamDone | Frame::Cancel { .. } => break,
+                    Frame::Ping => {}
+                    other => bail!("unexpected frame on data stream: {other:?}"),
+                },
+                _ = inc.ctl.cancel.cancelled() => break,
+            }
+        }
+        Ok(())
+    }
+    .await;
+    inc.active_streams.fetch_sub(1, Ordering::AcqRel);
+    if let Err(e) = &r {
+        if !inc.ctl.cancel.is_cancelled() {
+            inc.fail(format!("{e:#}"));
+        }
+    }
+    inc.notify.notify_waiters();
+    let _ = stream.shutdown().await;
+    r
+}

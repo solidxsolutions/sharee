@@ -1,0 +1,4 @@
+/target
+/dist
+*.sharee-part
+*.sharee-part.json

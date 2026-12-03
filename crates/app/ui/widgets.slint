@@ -1,0 +1,273 @@
+import { Theme, Icons } from "theme.slint";
+
+export component Icon inherits Text {
+    in property <string> glyph;
+    text: glyph;
+    font-family: Theme.icons;
+    font-size: 16px;
+    color: Theme.text;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+}
+
+// Flat button. kind: 0 secondary, 1 primary, 2 danger, 3 ghost
+export component AppButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <int> kind: 0;
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    callback clicked();
+
+    height: compact ? 28px : 34px;
+    min-width: layout.preferred-width;
+    border-radius: 8px;
+    border-width: kind == 0 ? 1px : 0px;
+    border-color: Theme.border;
+    background: !enabled ? Theme.surface-2
+        : kind == 1 ? (ta.pressed ? Theme.accent-hover.darker(10%) : ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : kind == 2 ? (ta.has-hover ? Theme.danger.darker(8%) : Theme.danger)
+        : kind == 3 ? (ta.has-hover ? Theme.surface-hover : transparent)
+        : (ta.has-hover ? Theme.surface-hover : Theme.surface);
+    opacity: enabled ? 1.0 : 0.6;
+    animate background { duration: 100ms; }
+
+    ta := TouchArea {
+        mouse-cursor: enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+    layout := HorizontalLayout {
+        padding-left: compact ? 10px : 14px;
+        padding-right: compact ? 10px : 14px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon != "" : Icon {
+            glyph: root.icon;
+            font-size: compact ? 12px : 14px;
+            color: root.kind == 1 || root.kind == 2 ? #ffffff : Theme.text;
+        }
+        if root.text != "" : Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: compact ? 12px : 13px;
+            font-weight: 600;
+            color: root.kind == 1 || root.kind == 2 ? #ffffff : Theme.text;
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> tooltip;
+    in property <color> tint: Theme.muted;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.surface-hover : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        glyph: root.glyph;
+        font-size: 14px;
+        color: ta.has-hover ? Theme.text : root.tint;
+    }
+}
+
+export component Avatar inherits Rectangle {
+    in property <string> initials;
+    in property <length> size: 64px;
+    in property <bool> pulse: false;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: @linear-gradient(135deg, Theme.accent 0%, Theme.accent-2 100%);
+    Text {
+        text: root.initials;
+        color: #ffffff;
+        font-size: root.size * 0.36;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+export component Badge inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> on: true;
+    height: 22px;
+    width: row.preferred-width;
+    border-radius: 11px;
+    background: on ? Theme.accent-soft : Theme.surface-2;
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        Icon { glyph: root.glyph; font-size: 11px; color: root.on ? Theme.accent-text : Theme.faint; }
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: root.on ? Theme.accent-text : Theme.faint;
+        }
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    in property <bool> indeterminate;
+    in property <color> fill: Theme.accent;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.surface-2;
+    clip: true;
+    property <float> phase: indeterminate ? mod(animation-tick() / 1400ms, 1.0) : 0;
+    Rectangle {
+        x: indeterminate ? (parent.width * 1.4 * phase) - parent.width * 0.4 : 0;
+        width: indeterminate ? parent.width * 0.4 : parent.width * clamp(root.progress, 0, 1);
+        height: parent.height;
+        border-radius: 3px;
+        background: root.fill;
+        animate width { duration: 250ms; }
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> selected;
+    in property <int> count;
+    callback clicked();
+    height: 40px;
+    border-radius: 8px;
+    background: selected ? Theme.surface : ta.has-hover ? Theme.surface-hover.transparentize(40%) : transparent;
+    drop-shadow-blur: selected ? 6px : 0px;
+    drop-shadow-color: #0000001a;
+    drop-shadow-offset-y: 1px;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: root.selected ? Theme.accent : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        Icon { glyph: root.glyph; width: 18px; color: root.selected ? Theme.accent : Theme.muted; }
+        Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: root.selected ? 600 : 500;
+            color: root.selected ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.count > 0 : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: max(20px, cnt.preferred-width + 12px);
+                height: 20px;
+                border-radius: 10px;
+                background: Theme.accent;
+                cnt := Text {
+                    text: root.count;
+                    color: #ffffff;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component SectionTitle inherits Text {
+    font-size: 12px;
+    font-weight: 700;
+    color: Theme.muted;
+    letter-spacing: 0.5px;
+}
+
+// A settings row: title + description on the left, control (children) on the right.
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> last: false;
+    min-height: 56px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-size: 13px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+            if root.description != "" : Text {
+                text: root.description;
+                font-size: 12px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            @children
+        }
+    }
+    if !root.last : Rectangle {
+        y: parent.height - 1px;
+        x: 16px;
+        width: parent.width - 32px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+export component SettingsGroup inherits Rectangle {
+    in property <string> title;
+    VerticalLayout {
+        spacing: 8px;
+        SectionTitle { text: root.title; }
+        Card {
+            VerticalLayout {
+                @children
+            }
+        }
+    }
+}
+
+export component Signal inherits Rectangle {
+    in property <int> bars;
+    width: 18px;
+    height: 14px;
+    for i in 4 : Rectangle {
+        x: i * 5px;
+        y: root.height - self.height;
+        width: 3px;
+        height: 5px + i * 3px;
+        border-radius: 1px;
+        background: i < root.bars ? Theme.accent : Theme.border;
+    }
+}

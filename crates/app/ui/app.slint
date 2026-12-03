@@ -1,0 +1,119 @@
+import { ComboBox, Palette } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { AppState } from "state.slint";
+import { Avatar, Icon, NavItem } from "widgets.slint";
+import { NearbyPage } from "nearby.slint";
+import { TransfersPage, HistoryPage } from "transfers.slint";
+import { SettingsPage } from "settings.slint";
+import { IncomingDialog, TextDialog, ComposeDialog, ManualDialog, InviteDialog } from "dialogs.slint";
+
+export { AppState, Theme, Palette }
+
+export component AppWindow inherits Window {
+    title: "Sharee";
+    icon: @image-url("../../../assets/sharee-256.png");
+    preferred-width: 1040px;
+    preferred-height: 700px;
+    min-width: 760px;
+    min-height: 540px;
+    background: Theme.bg;
+    default-font-family: "Segoe UI Variable Text";
+
+    HorizontalLayout {
+        // Sidebar
+        Rectangle {
+            width: 236px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding: 16px;
+                padding-top: 20px;
+                spacing: 4px;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-bottom: 18px;
+                    spacing: 10px;
+                    Image {
+                        source: @image-url("../../../assets/sharee-256.png");
+                        width: 32px;
+                        height: 32px;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "Sharee"; font-size: 18px; font-weight: 800; color: Theme.text; }
+                        Text { text: "Nearby sharing"; font-size: 11px; color: Theme.muted; }
+                    }
+                }
+                NavItem { glyph: Icons.nearby; label: "Nearby"; selected: AppState.page == 0; count: 0; clicked => { AppState.page = 0; } }
+                NavItem { glyph: Icons.transfers; label: "Transfers"; selected: AppState.page == 1; count: AppState.active-count; clicked => { AppState.page = 1; } }
+                NavItem { glyph: Icons.history; label: "History"; selected: AppState.page == 2; count: 0; clicked => { AppState.page = 2; } }
+                NavItem { glyph: Icons.settings; label: "Settings"; selected: AppState.page == 3; count: 0; clicked => { AppState.page = 3; } }
+                Rectangle { vertical-stretch: 1; }
+
+                // Who can send to me (quick switch)
+                Text { text: "VISIBLE TO"; font-size: 10px; font-weight: 700; color: Theme.faint; letter-spacing: 0.6px; }
+                ComboBox {
+                    model: ["Receiving off", "Trusted devices only", "Everyone for 10 minutes", "Everyone"];
+                    current-index <=> AppState.s-receive-mode;
+                    selected => { AppState.settings-changed(); }
+                }
+                Rectangle { height: 10px; }
+                Rectangle {
+                    border-radius: Theme.radius;
+                    background: Theme.surface;
+                    height: me.preferred-height;
+                    me := HorizontalLayout {
+                        padding: 10px;
+                        spacing: 10px;
+                        Avatar { initials: "●"; size: 30px; }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: AppState.my-name; font-size: 12px; font-weight: 700; color: Theme.text; overflow: elide; }
+                            Text {
+                                text: AppState.s-receive-mode == 0 ? "Not visible" : "Visible · ready to receive";
+                                font-size: 11px;
+                                color: AppState.s-receive-mode == 0 ? Theme.warning : Theme.success;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pages
+        Rectangle {
+            horizontal-stretch: 1;
+            if AppState.page == 0 : NearbyPage { }
+            if AppState.page == 1 : TransfersPage { }
+            if AppState.page == 2 : HistoryPage { }
+            if AppState.page == 3 : SettingsPage { }
+        }
+    }
+
+    // Snackbar
+    if AppState.toast != "" : Rectangle {
+        x: (parent.width - self.width) / 2 + 118px;
+        y: parent.height - self.height - 24px;
+        width: min(560px, snack.preferred-width + 32px);
+        height: snack.preferred-height + 20px;
+        border-radius: 10px;
+        background: AppState.toast-error ? Theme.danger : (Theme.dark ? #3a3a44 : #1f2430);
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000040;
+        snack := Text {
+            width: parent.width - 32px;
+            text: AppState.toast;
+            color: #ffffff;
+            font-size: 13px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+
+    // Dialogs (topmost last)
+    if AppState.compose-visible : ComposeDialog { }
+    if AppState.manual-visible : ManualDialog { }
+    if AppState.text-visible : TextDialog { }
+    if AppState.invite-visible : InviteDialog { }
+    if AppState.incoming-visible : IncomingDialog { }
+}

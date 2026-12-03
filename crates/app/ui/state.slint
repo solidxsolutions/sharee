@@ -1,0 +1,191 @@
+// Everything the Rust side reads and writes. One global keeps the pages decoupled.
+
+export struct PeerItem {
+    id: string,
+    name: string,
+    initials: string,
+    status: string,
+    lan: bool,
+    ble: bool,
+    direct: bool,
+    bt: bool,
+    receiving: bool,
+    trusted: bool,
+    busy: bool,
+    signal: int, // 0..4 bars, -1 unknown
+}
+
+export struct TransferItem {
+    id: string,
+    incoming: bool,
+    title: string,
+    peer: string,
+    link: string,
+    state: string,
+    detail: string,
+    progress: float,
+    indeterminate: bool,
+    active: bool,
+    done: bool,
+    failed: bool,
+    paused: bool,
+    can-pause: bool,
+    code: string,
+}
+
+export struct HistoryItem {
+    id: string,
+    incoming: bool,
+    title: string,
+    peer: string,
+    when: string,
+    size: string,
+    ok: bool,
+    status: string,
+    can-open: bool,
+    can-resend: bool,
+}
+
+export struct TrustedItem {
+    id: string,
+    name: string,
+    fingerprint: string,
+    added: string,
+}
+
+export global AppState {
+    // Navigation: 0 nearby, 1 transfers, 2 history, 3 settings
+    in-out property <int> page: 0;
+
+    // Identity
+    in property <string> my-name;
+    in property <string> my-id;
+    in property <string> my-fingerprint;
+    in property <string> version;
+
+    // Nearby
+    in property <[PeerItem]> peers;
+    in property <bool> scanning: true;
+    in property <string> staged-summary; // "" = nothing staged
+    in property <string> radio-status;
+    in property <string> banner;          // warning shown on the Nearby page
+    in property <bool> banner-fix;        // banner has a Fix button
+
+    // Transfers / history
+    in property <[TransferItem]> transfers;
+    in property <int> active-count;
+    in property <[HistoryItem]> history;
+
+    // Incoming request dialog
+    in property <bool> incoming-visible;
+    in property <string> incoming-peer;
+    in property <string> incoming-initials;
+    in property <string> incoming-title;
+    in property <string> incoming-detail;
+    in property <string> incoming-names;
+    in property <string> incoming-text;
+    in property <string> incoming-code;
+    in property <bool> incoming-trusted;
+    in property <bool> incoming-need-code;
+    in property <string> incoming-queue; // "+2 more waiting"
+
+    // Received text dialog
+    in property <bool> text-visible;
+    in property <string> text-from;
+    in property <string> text-body;
+
+    // Send text dialog
+    in-out property <bool> compose-visible;
+    in-out property <string> compose-peer-id;
+    in-out property <string> compose-peer-name;
+    in-out property <string> compose-text;
+
+    // Manual address dialog
+    in-out property <bool> manual-visible;
+    in-out property <string> manual-address;
+
+    // Wi-Fi Direct invite dialog
+    in property <bool> invite-visible;
+    in property <string> invite-peer;
+
+    // Snackbar
+    in property <string> toast;
+    in property <bool> toast-error;
+
+    // Settings (mirrors sharee_core::Settings)
+    in-out property <string> s-device-name;
+    in-out property <int> s-receive-mode;      // 0 off, 1 trusted, 2 everyone 10 min, 3 everyone
+    in property <string> s-receive-detail;
+    in-out property <string> s-save-dir;
+    in-out property <bool> s-auto-accept-trusted;
+    in-out property <bool> s-ask-save-location;
+    in-out property <bool> s-open-folder;
+    in-out property <int> s-conflict;          // 0 keep both, 1 replace, 2 skip
+    in-out property <bool> s-copy-text;
+    in-out property <bool> s-lan;
+    in-out property <bool> s-ble;
+    in-out property <bool> s-wifi-direct;
+    in-out property <bool> s-p2p;
+    in-out property <bool> s-bt-transfer;
+    in-out property <int> s-preferred-link;    // 0 auto, 1 lan, 2 wifi direct, 3 bluetooth
+    in-out property <int> s-port;
+    in-out property <int> s-streams;           // index into streams model
+    in-out property <int> s-chunk;             // index into chunk model
+    in-out property <int> s-compression;       // 0 auto, 1 off, 2 on
+    in-out property <int> s-bandwidth;         // MB/s, 0 = unlimited
+    in-out property <bool> s-require-code;
+    in-out property <bool> s-notifications;
+    in-out property <bool> s-sound;
+    in-out property <bool> s-autostart;
+    in-out property <bool> s-start-minimized;
+    in-out property <bool> s-close-to-tray;
+    in-out property <int> s-theme;             // 0 system, 1 light, 2 dark
+    in-out property <int> s-history-days;      // index
+    in-out property <int> s-log-level;         // index
+    in-out property <bool> s-context-menu;
+    in property <string> firewall-status;
+    in property <bool> firewall-ok;
+    in property <[TrustedItem]> trusted;
+
+    // Callbacks — Nearby
+    callback send-files(string);
+    callback send-folder(string);
+    callback send-staged(string);
+    callback open-compose(string, string);
+    callback send-text(string, string);
+    callback pick-files-to-stage();
+    callback clear-staged();
+    callback add-manual(string);
+    callback fix-banner();
+
+    // Transfers
+    callback cancel-transfer(string);
+    callback pause-transfer(string);
+    callback resume-transfer(string);
+    callback open-transfer(string);
+    callback dismiss-transfer(string);
+    callback clear-finished();
+
+    // History
+    callback history-open(string);
+    callback history-show(string);
+    callback history-resend(string);
+    callback clear-history();
+
+    // Dialogs
+    callback incoming-respond(bool, bool); // accept, trust
+    callback copy-text(string);
+    callback close-text();
+    callback invite-respond(bool);
+
+    // Settings
+    callback settings-changed();
+    callback choose-save-dir();
+    callback open-save-dir();
+    callback remove-trusted(string);
+    callback regenerate-identity();
+    callback open-logs();
+    callback fix-firewall();
+    callback reset-settings();
+    callback copy-to-clipboard(string);
+}

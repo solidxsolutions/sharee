@@ -1,0 +1,102 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// "1.5 GB", "320 KB", "12 B" (decimal units, like Windows Explorer shows for speeds).
+pub fn format_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut u = 0;
+    while v >= 1000.0 && u < UNITS.len() - 1 {
+        v /= 1000.0;
+        u += 1;
+    }
+    if u == 0 {
+        format!("{n} B")
+    } else if v >= 100.0 {
+        format!("{v:.0} {}", UNITS[u])
+    } else if v >= 10.0 {
+        format!("{v:.1} {}", UNITS[u])
+    } else {
+        format!("{v:.2} {}", UNITS[u])
+    }
+}
+
+pub fn format_speed(bytes_per_sec: f64) -> String {
+    if bytes_per_sec <= 0.0 {
+        return "—".into();
+    }
+    format!("{}/s", format_bytes(bytes_per_sec as u64))
+}
+
+pub fn format_eta(secs: f64) -> String {
+    if !secs.is_finite() || secs <= 0.0 {
+        return String::new();
+    }
+    let s = secs.round() as u64;
+    if s < 60 {
+        format!("{s}s left")
+    } else if s < 3600 {
+        format!("{}m {}s left", s / 60, s % 60)
+    } else {
+        format!("{}h {}m left", s / 3600, (s % 3600) / 60)
+    }
+}
+
+/// Two-letter avatar text for a device name.
+pub fn initials(name: &str) -> String {
+    let words: Vec<&str> = name
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '_')
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut out = String::new();
+    for w in words.iter().take(2) {
+        if let Some(c) = w.chars().next() {
+            out.extend(c.to_uppercase());
+        }
+    }
+    if out.is_empty() {
+        out.push('?');
+    }
+    out
+}
+
+pub fn default_device_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .map(|n| {
+            // COMPUTERNAME is upper-case; make it friendlier.
+            let lower = n.to_lowercase();
+            let mut c = lower.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => "My PC".into(),
+            }
+        })
+        .unwrap_or_else(|_| "My PC".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes() {
+        assert_eq!(format_bytes(12), "12 B");
+        assert_eq!(format_bytes(1_500_000), "1.50 MB");
+        assert_eq!(format_bytes(25_000_000_000), "25.0 GB");
+    }
+
+    #[test]
+    fn initials_work() {
+        assert_eq!(initials("Office Laptop"), "OL");
+        assert_eq!(initials("work-pc"), "WP");
+        assert_eq!(initials("desktop"), "D");
+        assert_eq!(initials(""), "?");
+    }
+}
