@@ -613,7 +613,8 @@ pub(crate) async fn handle_control(
 
     let sig = offer_signature(&offer);
     let resume_root = inner.take_resume_token(&peer_fp, &sig);
-    let decision = if (trusted && settings.auto_accept_trusted) || resume_root.is_some() {
+    let pre_approved = inner.take_pre_approval(&peer_id);
+    let decision = if (trusted && settings.auto_accept_trusted) || resume_root.is_some() || pre_approved {
         Decision {
             accept: true,
             trust: trusted,
@@ -797,8 +798,50 @@ pub(crate) async fn handle_control(
     Ok(())
 }
 
+/// A connection problem (as opposed to bad data or a disk error).
+fn is_network_error(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() != std::io::ErrorKind::InvalidData))
+}
+
+/// Requests for lost pieces before the receiver gives up.
+const MAX_NEED_ROUNDS: u32 = 3;
+
+impl Incoming {
+    /// Every file still missing pieces, with the pieces it has.
+    fn missing(&self) -> Vec<ItemHave> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| it.offer.kind == ItemKind::File && !it.skip)
+            .filter_map(|(i, it)| {
+                let bm = it.bitmap.lock();
+                (!bm.is_complete()).then(|| ItemHave { item: i as u32, skip: false, done: bm.as_bytes().to_vec() })
+            })
+            .collect()
+    }
+
+    /// No data stream is open and no disk write is pending.
+    fn quiet(&self) -> bool {
+        self.active_streams.load(Ordering::Acquire) == 0 && self.write_ops.available_permits() == WRITE_OPS as usize
+    }
+}
+
 /// Reads the control stream until the sender says AllSent and every chunk has arrived.
 async fn receive_until_done<R, W>(inc: &Arc<Incoming>, rd: &mut R, wr: &mut W) -> std::result::Result<(), End>
+where
+    R: AsyncRead + Unpin,
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    let mut rounds = 0;
+    receive_until_done_rounds(inc, rd, wr, &mut rounds).await
+}
+
+async fn receive_until_done_rounds<R, W>(
+    inc: &Arc<Incoming>,
+    rd: &mut R,
+    wr: &mut W,
+    rounds: &mut u32,
+) -> std::result::Result<(), End>
 where
     R: AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin,
@@ -846,9 +889,11 @@ where
         }
     }
 
-    // All sent: wait for data streams to drain.
+    // All sent: wait for the data streams to drain. If pieces are still missing once
+    // everything is quiet (a stream broke), ask for them and keep receiving.
     let mut last_left = u64::MAX;
     let mut last_change = Instant::now();
+    let mut quiet_since: Option<Instant> = None;
     loop {
         let left = inc.remaining.load(Ordering::Acquire);
         if left == 0 {
@@ -862,14 +907,33 @@ where
         if left != last_left {
             last_left = left;
             last_change = Instant::now();
-        } else if last_change.elapsed() > Duration::from_secs(30) {
-            let msg = format!("{left} pieces never arrived");
-            let _ = send_frame(wr, &Frame::Complete { ok: false, message: msg.clone() }).await;
-            return Err(End::Failed(msg));
+            quiet_since = None;
+        }
+        if inc.quiet() {
+            if quiet_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1) {
+                *rounds += 1;
+                if *rounds > MAX_NEED_ROUNDS {
+                    let msg = format!("{left} pieces never arrived");
+                    let _ = send_frame(wr, &Frame::Complete { ok: false, message: msg.clone() }).await;
+                    return Err(End::Failed(msg));
+                }
+                tracing::info!("transfer {}: asking again for {left} lost pieces", ctl.id);
+                if send_frame(wr, &Frame::Need(inc.missing())).await.is_err() {
+                    return Err(End::Failed("Connection lost".into()));
+                }
+                return Box::pin(receive_until_done_rounds(inc, rd, wr, rounds)).await;
+            }
+        } else {
+            quiet_since = None;
+            if last_change.elapsed() > Duration::from_secs(30) {
+                let msg = format!("{left} pieces never arrived");
+                let _ = send_frame(wr, &Frame::Complete { ok: false, message: msg.clone() }).await;
+                return Err(End::Failed(msg));
+            }
         }
         tokio::select! {
             _ = inc.notify.notified() => {}
-            _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
             _ = ctl.cancel.cancelled() => {
                 let reason = ctl.cancel_reason();
                 let _ = send_frame(wr, &Frame::Cancel { reason: reason.clone() }).await;
@@ -919,11 +983,15 @@ pub(crate) async fn handle_data(
     .await;
     inc.active_streams.fetch_sub(1, Ordering::AcqRel);
     if let Err(e) = &r {
-        if !inc.ctl.cancel.is_cancelled() {
+        if is_network_error(e) {
+            // A broken stream only loses the pieces it carried; the control handler
+            // asks the sender for them again after `AllSent`.
+            tracing::info!("data stream for transfer {transfer} ended: {e:#}");
+        } else if !inc.ctl.cancel.is_cancelled() {
             inc.fail(format!("{e:#}"));
         }
     }
-    inc.notify.notify_waiters();
+    inc.notify.notify_one();
     let _ = stream.shutdown().await;
     r
 }

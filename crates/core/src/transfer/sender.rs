@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 
 use crate::engine::{Dialer, End, Inner, LinkKind, SendRequest, TransferState};
@@ -53,7 +53,7 @@ struct ReadyChunk {
 struct SendCtx {
     inner: Arc<Inner>,
     ctl: Arc<TransferCtl>,
-    sources: Vec<SourceItem>,
+    sources: Arc<Vec<SourceItem>>,
     chunk_size: u32,
     compress: bool,
     /// Per-item open handle; per-item locks so files open in parallel.
@@ -178,7 +178,7 @@ async fn pump<W: AsyncWrite + Unpin + ?Sized>(ctx: Arc<SendCtx>, w: &mut W) -> R
     loop {
         let next = { ctx.ready.lock().await.recv().await };
         let Some(r) = next else { break };
-        let c = r?;
+        let c = r.map_err(|e| anyhow::Error::new(DiskError(format!("{e:#}"))))?;
         ctx.inner.limiter.acquire(c.end - c.start).await;
         w.write_all(&c.buf[c.start..c.end]).await?;
         ctx.ctl.add_progress(c.raw_len as u64);
@@ -324,193 +324,296 @@ async fn send_inner(
     };
 
     // 2. Work out which chunks still need sending (resume / skip).
-    let mut have: HashMap<u32, ItemHave> = accept.have.into_iter().map(|h| (h.item, h)).collect();
-    let mut queue = Vec::new();
-    let mut already = 0u64;
-    let mut reads_left = Vec::with_capacity(sources.len());
-    for (i, s) in sources.iter().enumerate() {
-        let n = if s.offer.kind == ItemKind::File {
-            chunk_count(s.offer.size, chunk_size)
-        } else {
-            0
-        };
-        let bm = have.remove(&(i as u32)).and_then(|h| {
-            if h.skip {
-                Some(Bitmap::full(n))
-            } else {
-                Bitmap::from_bytes(h.done, n)
-            }
-        });
-        let mut cnt = 0;
-        for c in 0..n {
-            if bm.as_ref().map(|b| b.get(c)).unwrap_or(false) {
-                already += chunk_len(s.offer.size, chunk_size, c);
-            } else {
-                queue.push(ChunkRef {
-                    item: i as u32,
-                    index: c,
-                });
-                cnt += 1;
-            }
-        }
-        reads_left.push(AtomicU32::new(cnt));
-    }
-    ctl.done.store(already, Ordering::Relaxed);
-    let pending_chunks = queue.len();
-    let max_streams = max_streams
-        .min(accept.streams.max(1) as usize)
-        .min(pending_chunks.max(1));
-    let start_streams = if fixed_streams {
-        max_streams
-    } else {
-        initial_streams(link).min(max_streams)
+    let have: HashMap<u32, ItemHave> = accept.have.into_iter().map(|h| (h.item, h)).collect();
+    let sources = Arc::new(sources);
+    let (mut queue, missing_bytes) = missing_chunks(&sources, chunk_size, &have, true);
+    ctl.done.store(total - missing_bytes, Ordering::Relaxed);
+    let plan = StreamPlan {
+        max: max_streams.min(accept.streams.max(1) as usize),
+        fixed: fixed_streams,
+        link,
+        single: route_max <= 1,
+        compress: match settings.compression {
+            Compression::On => true,
+            Compression::Off => false,
+            Compression::Auto => link == LinkKind::Bluetooth,
+        },
     };
-    let compress = match settings.compression {
-        Compression::On => true,
-        Compression::Off => false,
-        Compression::Auto => link == LinkKind::Bluetooth,
-    };
-    let budget = memory_budget(chunk_size);
-    let (ready_tx, ready_rx) = mpsc::channel(READ_AHEAD_OPS);
-    let files = (0..sources.len()).map(|_| Mutex::new(None)).collect();
-    let ctx = Arc::new(SendCtx {
-        inner: inner.clone(),
-        ctl: ctl.clone(),
-        sources,
-        chunk_size,
-        compress,
-        files,
-        reads_left,
-        pool: BufPool::new(chunk_size as usize + HDR_ROOM, budget),
-        ready: tokio::sync::Mutex::new(ready_rx),
-    });
     ctl.set_state(TransferState::Transferring);
-    let reader_task = tokio::spawn(read_ahead(ctx.clone(), queue, ready_tx, budget));
 
-    // 3. Watch the control stream for Cancel/Complete while data flows.
-    let (done_tx, done_rx) = oneshot::channel::<std::result::Result<(bool, String), String>>();
+    // 3. Watch the control stream (Complete / Need / Cancel) while data flows.
+    let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel::<Ctrl>();
     let ctl2 = ctl.clone();
     let reader = tokio::spawn(async move {
-        let r = loop {
+        loop {
             match read_frame(&mut rd).await {
-                Ok(Frame::Complete { ok, message }) => break Ok((ok, message)),
+                Ok(Frame::Complete { ok, message }) => {
+                    let _ = ctrl_tx.send(Ctrl::Complete(ok, message));
+                    break;
+                }
+                Ok(Frame::Need(list)) => {
+                    let _ = ctrl_tx.send(Ctrl::Need(list));
+                }
                 Ok(Frame::Cancel { reason }) => {
                     *ctl2.remote_reason.lock() = Some(reason.clone());
                     ctl2.cancel.cancel();
-                    break Err(reason);
+                    let _ = ctrl_tx.send(Ctrl::Lost(reason));
+                    break;
                 }
                 Ok(_) => continue,
                 Err(e) => {
                     if !ctl2.cancel.is_cancelled() {
                         ctl2.cancel.cancel();
                     }
-                    break Err(format!("Connection lost: {e}"));
+                    let _ = ctrl_tx.send(Ctrl::Lost(format!("Connection lost: {e}")));
+                    break;
                 }
             }
-        };
-        let _ = done_tx.send(r);
+        }
     });
 
-    let data_result: Result<()> = if pending_chunks == 0 {
-        Ok(())
-    } else if route_max <= 1 {
-        // Single-stream links (Bluetooth): chunks share the control connection.
+    // 4. Send; if the receiver reports pieces lost with a broken stream, send those again.
+    let mut round = 0;
+    loop {
+        if !queue.is_empty() {
+            let r = send_round(inner, ctl, &sources, chunk_size, &plan, queue, &dialer, peer_fp, &mut wr).await;
+            if let Err(e) = r {
+                reader.abort();
+                if ctl.user_cancelled.load(Ordering::Acquire) {
+                    let _ = send_frame(&mut wr, &Frame::Cancel { reason: ctl.cancel_reason() }).await;
+                    return Ok(End::Cancelled(ctl.cancel_reason()));
+                }
+                let remote = ctl.remote_reason.lock().clone();
+                if let Some(r) = remote {
+                    return Ok(End::Cancelled(r));
+                }
+                let _ = send_frame(&mut wr, &Frame::Cancel { reason: format!("Sender error: {e:#}") }).await;
+                return Err(e);
+            }
+        }
+        send_frame(&mut wr, &Frame::AllSent).await?;
+        ctl.set_state(TransferState::Finishing);
+        let msg = tokio::select! {
+            m = timeout(Duration::from_secs(600), ctrl_rx.recv()) => m,
+            _ = ctl.cancel.cancelled() => {
+                if ctl.user_cancelled.load(Ordering::Acquire) {
+                    let _ = send_frame(&mut wr, &Frame::Cancel { reason: ctl.cancel_reason() }).await;
+                    return Ok(End::Cancelled(ctl.cancel_reason()));
+                }
+                let remote = ctl.remote_reason.lock().clone();
+                return Ok(match remote {
+                    Some(r) => End::Cancelled(r),
+                    None => End::Failed("Connection lost while finishing".into()),
+                });
+            }
+        };
+        match msg {
+            Ok(Some(Ctrl::Complete(true, _))) => {
+                let _ = wr.shutdown().await;
+                return Ok(End::Done);
+            }
+            Ok(Some(Ctrl::Complete(false, m))) => return Ok(End::Failed(m)),
+            Ok(Some(Ctrl::Lost(m))) => {
+                let remote = ctl.remote_reason.lock().clone();
+                return Ok(match remote {
+                    Some(r) => End::Cancelled(r),
+                    None => End::Failed(m),
+                });
+            }
+            Ok(Some(Ctrl::Need(list))) => {
+                round += 1;
+                if round > MAX_RESEND_ROUNDS {
+                    let reason = "Parts of the transfer kept getting lost".to_string();
+                    let _ = send_frame(&mut wr, &Frame::Cancel { reason: reason.clone() }).await;
+                    return Ok(End::Failed(reason));
+                }
+                let need: HashMap<u32, ItemHave> = list.into_iter().map(|h| (h.item, h)).collect();
+                let (q, missing) = missing_chunks(&sources, chunk_size, &need, false);
+                tracing::info!("transfer {}: resending {} lost pieces", ctl.id, q.len());
+                ctl.done.store(total - missing, Ordering::Relaxed);
+                ctl.set_state(TransferState::Transferring);
+                queue = q;
+            }
+            Ok(None) => return Ok(End::Failed("Connection lost while finishing".into())),
+            Err(_) => return Ok(End::Failed("Timed out waiting for the other device to confirm".into())),
+        }
+    }
+}
+
+/// Messages from the control-stream reader.
+enum Ctrl {
+    Complete(bool, String),
+    Need(Vec<ItemHave>),
+    Lost(String),
+}
+
+/// Rounds of "send the pieces that got lost" before giving up.
+const MAX_RESEND_ROUNDS: u32 = 3;
+/// Broken data streams replaced per round before giving up.
+const MAX_STREAM_FAILURES: u32 = 6;
+/// Transfers up to this size go over the control connection (no extra handshakes).
+const SMALL_TRANSFER: u64 = 4 << 20;
+/// Roughly one data stream per this many bytes still to send, up to the maximum.
+const BYTES_PER_STREAM: u64 = 8 << 20;
+
+struct StreamPlan {
+    max: usize,
+    fixed: bool,
+    link: LinkKind,
+    single: bool,
+    compress: bool,
+}
+
+/// A disk (not network) problem: stops the whole transfer instead of one stream.
+#[derive(Debug)]
+struct DiskError(String);
+impl std::fmt::Display for DiskError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for DiskError {}
+
+/// Chunks still to send and their total size. With `default_all`, items missing from
+/// `have` need every chunk (resume info); otherwise items missing are complete (Need).
+fn missing_chunks(sources: &[SourceItem], chunk_size: u32, have: &HashMap<u32, ItemHave>, default_all: bool) -> (Vec<ChunkRef>, u64) {
+    let mut queue = Vec::new();
+    let mut bytes = 0u64;
+    for (i, s) in sources.iter().enumerate() {
+        if s.offer.kind != ItemKind::File {
+            continue;
+        }
+        let n = chunk_count(s.offer.size, chunk_size);
+        let bm = match have.get(&(i as u32)) {
+            Some(h) if h.skip => continue,
+            Some(h) => Bitmap::from_bytes(h.done.clone(), n),
+            None if default_all => None,
+            None => continue,
+        };
+        for c in 0..n {
+            if !bm.as_ref().map(|b| b.get(c)).unwrap_or(false) {
+                queue.push(ChunkRef { item: i as u32, index: c });
+                bytes += chunk_len(s.offer.size, chunk_size, c);
+            }
+        }
+    }
+    (queue, bytes)
+}
+
+/// Sends `queue` once: small sets over the control connection, larger ones over
+/// parallel data streams. A broken stream is replaced; its lost pieces are requested
+/// again by the receiver after `AllSent`.
+#[allow(clippy::too_many_arguments)]
+async fn send_round<W: AsyncWrite + Unpin>(
+    inner: &Arc<Inner>,
+    ctl: &Arc<TransferCtl>,
+    sources: &Arc<Vec<SourceItem>>,
+    chunk_size: u32,
+    plan: &StreamPlan,
+    queue: Vec<ChunkRef>,
+    dialer: &Dialer,
+    peer_fp: Fingerprint,
+    wr: &mut W,
+) -> Result<()> {
+    let pending_bytes: u64 = queue
+        .iter()
+        .map(|c| chunk_len(sources[c.item as usize].offer.size, chunk_size, c.index))
+        .sum();
+    let mut left = vec![0u32; sources.len()];
+    for c in &queue {
+        left[c.item as usize] += 1;
+    }
+    let budget = memory_budget(chunk_size);
+    let (ready_tx, ready_rx) = mpsc::channel(READ_AHEAD_OPS);
+    let ctx = Arc::new(SendCtx {
+        inner: inner.clone(),
+        ctl: ctl.clone(),
+        sources: sources.clone(),
+        chunk_size,
+        compress: plan.compress,
+        files: (0..sources.len()).map(|_| Mutex::new(None)).collect(),
+        reads_left: left.into_iter().map(AtomicU32::new).collect(),
+        pool: BufPool::new(chunk_size as usize + HDR_ROOM, budget),
+        ready: tokio::sync::Mutex::new(ready_rx),
+    });
+    let reader_task = tokio::spawn(read_ahead(ctx.clone(), queue, ready_tx, budget));
+    let result = if plan.single || pending_bytes <= SMALL_TRANSFER {
         tokio::select! {
-            r = pump(ctx.clone(), &mut wr) => r,
+            r = pump(ctx.clone(), wr) => r,
             _ = ctl.cancel.cancelled() => Err(anyhow!("cancelled")),
         }
     } else {
-        let mut set = tokio::task::JoinSet::new();
-        for _ in 0..start_streams {
-            set.spawn(data_worker(ctx.clone(), dialer.clone(), peer_fp));
-        }
-        // Adaptive streams: add one at a time while each addition still raises the
-        // measured throughput (more streams help on lossy Wi-Fi and when every file
-        // open waits on an antivirus scan; they cost nothing once the link is full).
-        let mut streams = start_streams;
-        let mut grow = !fixed_streams && streams < max_streams;
-        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + GROW_EVERY * 2, GROW_EVERY);
-        let mut last_moved = ctl.moved.load(Ordering::Relaxed);
-        let mut last_t = Instant::now();
-        let mut best = 0.0f64;
-        let mut misses = 0;
-        let mut res = Ok(());
-        loop {
-            tokio::select! {
-                j = set.join_next() => match j {
-                    None => break,
-                    Some(Ok(Ok(()))) => { grow = false; }
-                    Some(Ok(Err(e))) => { res = Err(e); break; }
-                    Some(Err(e)) => { res = Err(anyhow!("stream task failed: {e}")); break; }
-                },
-                _ = tick.tick(), if grow => {
-                    let moved = ctl.moved.load(Ordering::Relaxed);
-                    let rate = (moved - last_moved) as f64 / last_t.elapsed().as_secs_f64().max(1e-3);
-                    last_moved = moved;
-                    last_t = Instant::now();
-                    if rate > best * GROW_GAIN {
-                        best = rate;
-                        misses = 0;
-                        streams += 1;
-                        set.spawn(data_worker(ctx.clone(), dialer.clone(), peer_fp));
-                        tracing::debug!("transfer {}: {:.0} MB/s, now {streams} streams", ctl.id, rate / 1e6);
-                    } else {
-                        misses += 1;
-                        best = best.max(rate);
-                        if misses >= 2 {
-                            grow = false;
-                        }
+        run_streams(&ctx, plan, pending_bytes, dialer, peer_fp).await
+    };
+    reader_task.abort();
+    result
+}
+
+async fn run_streams(ctx: &Arc<SendCtx>, plan: &StreamPlan, pending_bytes: u64, dialer: &Dialer, peer_fp: Fingerprint) -> Result<()> {
+    let ctl = &ctx.ctl;
+    let by_size = pending_bytes.div_ceil(BYTES_PER_STREAM).max(1) as usize;
+    let max = plan.max.min(by_size).max(1);
+    let start = if plan.fixed { max } else { initial_streams(plan.link).min(max) };
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..start {
+        set.spawn(data_worker(ctx.clone(), dialer.clone(), peer_fp));
+    }
+    // Wi-Fi Direct starts with fewer streams and adds one while each addition still
+    // raises throughput; LAN starts at the maximum.
+    let mut streams = start;
+    let mut grow = !plan.fixed && streams < max;
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + GROW_EVERY * 2, GROW_EVERY);
+    let mut last_moved = ctl.moved.load(Ordering::Relaxed);
+    let mut last_t = Instant::now();
+    let mut best = 0.0f64;
+    let mut misses = 0;
+    let mut failures = 0;
+    let mut res = Ok(());
+    loop {
+        tokio::select! {
+            j = set.join_next() => match j {
+                None => break,
+                Some(Ok(Ok(()))) => { grow = false; }
+                Some(Ok(Err(e))) => {
+                    if e.downcast_ref::<DiskError>().is_some() || ctl.cancel.is_cancelled() {
+                        res = Err(e);
+                        break;
                     }
-                    if streams >= max_streams {
+                    failures += 1;
+                    tracing::warn!("transfer {}: data stream failed ({failures}): {e:#}", ctl.id);
+                    if failures > MAX_STREAM_FAILURES {
+                        res = Err(e.context("the connection keeps dropping"));
+                        break;
+                    }
+                    // Keep going with a fresh stream; the other streams carry on meanwhile.
+                    set.spawn(data_worker(ctx.clone(), dialer.clone(), peer_fp));
+                }
+                Some(Err(e)) => { res = Err(anyhow!("stream task failed: {e}")); break; }
+            },
+            _ = tick.tick(), if grow => {
+                let moved = ctl.moved.load(Ordering::Relaxed);
+                let rate = (moved - last_moved) as f64 / last_t.elapsed().as_secs_f64().max(1e-3);
+                last_moved = moved;
+                last_t = Instant::now();
+                if rate > best * GROW_GAIN {
+                    best = rate;
+                    misses = 0;
+                    streams += 1;
+                    set.spawn(data_worker(ctx.clone(), dialer.clone(), peer_fp));
+                } else {
+                    misses += 1;
+                    best = best.max(rate);
+                    if misses >= 2 {
                         grow = false;
                     }
                 }
-                _ = ctl.cancel.cancelled() => { res = Err(anyhow!("cancelled")); break; }
+                if streams >= max {
+                    grow = false;
+                }
             }
+            _ = ctl.cancel.cancelled() => { res = Err(anyhow!("cancelled")); break; }
         }
-        set.abort_all();
-        res
-    };
-    reader_task.abort();
-
-    if let Err(e) = data_result {
-        if ctl.user_cancelled.load(Ordering::Acquire) {
-            let _ = send_frame(&mut wr, &Frame::Cancel { reason: ctl.cancel_reason() }).await;
-            reader.abort();
-            return Ok(End::Cancelled(ctl.cancel_reason()));
-        }
-        let remote = ctl.remote_reason.lock().clone();
-        if let Some(r) = remote {
-            return Ok(End::Cancelled(r));
-        }
-        let _ = send_frame(&mut wr, &Frame::Cancel { reason: format!("Sender error: {e:#}") }).await;
-        reader.abort();
-        return Err(e);
     }
-
-    send_frame(&mut wr, &Frame::AllSent).await?;
-    ctl.set_state(TransferState::Finishing);
-    let fin = tokio::select! {
-        r = timeout(Duration::from_secs(600), done_rx) => r,
-        _ = ctl.cancel.cancelled() => {
-            if ctl.user_cancelled.load(Ordering::Acquire) {
-                let _ = send_frame(&mut wr, &Frame::Cancel { reason: ctl.cancel_reason() }).await;
-                return Ok(End::Cancelled(ctl.cancel_reason()));
-            }
-            // The reader cancelled: fall through to read its verdict.
-            let remote = ctl.remote_reason.lock().clone();
-            return Ok(match remote {
-                Some(r) => End::Cancelled(r),
-                None => End::Failed("Connection lost while finishing".into()),
-            });
-        }
-    };
-    let _ = wr.shutdown().await;
-    match fin {
-        Ok(Ok(Ok((true, _)))) => Ok(End::Done),
-        Ok(Ok(Ok((false, msg)))) => Ok(End::Failed(msg)),
-        Ok(Ok(Err(msg))) => Ok(End::Failed(msg)),
-        Ok(Err(_)) => Ok(End::Failed("Connection lost while finishing".into())),
-        Err(_) => Ok(End::Failed("Timed out waiting for the other device to confirm".into())),
-    }
+    set.abort_all();
+    res
 }

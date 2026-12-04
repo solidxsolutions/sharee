@@ -559,7 +559,7 @@ impl App {
             InviteReceived { from, name, token } => {
                 let trusted = self.engine.trusted().iter().any(|t| t.id == from.to_hex());
                 if trusted {
-                    self.join_invite(token, name);
+                    self.join_invite(from, token, name);
                 } else {
                     self.st.lock().invite = Some((from, token, name.clone()));
                     let n = name.clone();
@@ -573,10 +573,10 @@ impl App {
                         if s.notifications {
                             let _ = t.with_buttons(
                                 "invite",
-                                &format!("{name} wants to connect"),
-                                "No shared network — allow a direct Wi-Fi link?",
+                                &format!("{name} wants to send you files"),
+                                "No shared network — receive over a direct Wi-Fi link?",
                                 "show",
-                                &[("Connect", "invite:yes"), ("Not now", "invite:no")],
+                                &[("Accept", "invite:yes"), ("Not now", "invite:no")],
                                 s.notification_sound,
                             );
                         }
@@ -589,7 +589,10 @@ impl App {
         }
     }
 
-    fn join_invite(self: &Arc<Self>, token: [u8; 6], name: String) {
+    /// Joins the inviter's direct Wi-Fi link. Accepting the invite also accepts the
+    /// files that follow, so the receiver answers one prompt, not two.
+    fn join_invite(self: &Arc<Self>, from: DeviceId, token: [u8; 6], name: String) {
+        self.engine.pre_approve(from);
         let radios = self.radios.lock().clone();
         let me = self.clone();
         self.toast(&format!("Connecting directly to {name}…"), false);
@@ -608,8 +611,8 @@ impl App {
         if let Some(t) = self.toaster.lock().as_ref() {
             t.hide("invite");
         }
-        if let (true, Some((_, token, name))) = (accept, inv) {
-            self.join_invite(token, name);
+        if let (true, Some((from, token, name))) = (accept, inv) {
+            self.join_invite(from, token, name);
         }
     }
 
@@ -809,7 +812,11 @@ impl App {
         self.rt.spawn(async move {
             me.st.lock().busy.insert(peer_id.clone());
             me.refresh_peers();
-            let result = me.route_for(&peer_id).await;
+            let list = paths.clone();
+            let bytes = tokio::task::spawn_blocking(move || sharee_core::util::total_size_up_to(&list, 1 << 30))
+                .await
+                .unwrap_or(0);
+            let result = me.route_for(&peer_id, bytes).await;
             me.st.lock().busy.remove(&peer_id);
             me.refresh_peers();
             match result {
@@ -824,7 +831,7 @@ impl App {
         });
     }
 
-    async fn route_for(self: &Arc<Self>, peer_id: &str) -> Result<(Route, Option<DeviceId>, String)> {
+    async fn route_for(self: &Arc<Self>, peer_id: &str, bytes: u64) -> Result<(Route, Option<DeviceId>, String)> {
         if let Some(addr) = peer_id.strip_prefix("manual:") {
             let addr: SocketAddr = addr.parse()?;
             return Ok((Route::Tcp { addrs: vec![addr], link: LinkKind::Lan }, None, addr.to_string()));
@@ -839,7 +846,7 @@ impl App {
         let route = match radios {
             Some(r) => {
                 let me = self.clone();
-                r.route_to(&peer, &move |msg| me.toast(&msg, false)).await?
+                r.route_to(&peer, bytes, &move |msg| me.toast(&msg, false)).await?
             }
             None => Route::Tcp { addrs: peer.addrs(), link: LinkKind::Lan },
         };

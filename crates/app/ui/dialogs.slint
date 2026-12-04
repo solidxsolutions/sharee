@@ -231,10 +231,10 @@ export component InviteDialog inherits Overlay {
             HorizontalLayout {
                 spacing: 10px;
                 Icon { glyph: Icons.direct; color: Theme.accent; font-size: 20px; }
-                Text { text: AppState.invite-peer + " wants to connect"; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide; }
+                Text { text: AppState.invite-peer + " wants to send you files"; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide; }
             }
             Text {
-                text: "You're not on the same network, so Sharee can open a direct Wi-Fi link. This PC will leave its current Wi-Fi during the transfer and reconnect automatically afterwards.";
+                text: "You're not on the same network, so the files come over a direct Wi-Fi link. This PC leaves its current Wi-Fi during the transfer and reconnects automatically afterwards. Accepting also accepts the files — there is no second question.";
                 font-size: 12px;
                 color: Theme.muted;
                 wrap: word-wrap;
@@ -243,7 +243,7 @@ export component InviteDialog inherits Overlay {
                 spacing: 10px;
                 alignment: end;
                 AppButton { text: "Not now"; clicked => { AppState.invite-respond(false); } }
-                AppButton { kind: 1; text: "Connect"; clicked => { AppState.invite-respond(true); } }
+                AppButton { kind: 1; text: "Accept"; clicked => { AppState.invite-respond(true); } }
             }
         }
     }

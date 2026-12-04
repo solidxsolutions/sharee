@@ -5,11 +5,13 @@ and real network speed. Use this checklist with two Windows PCs ("A" sends, "B" 
 
 ## 0. Setup (both PCs)
 
-1. Copy the `Sharee-<version>-win64` folder (from `tools\package.ps1`) to each PC.
-2. Run `powershell -ExecutionPolicy Bypass -File install.ps1` and accept the admin prompt (firewall rules).
-3. Sharee opens. **Settings › This device** shows the name and ID.
-4. Check the radios: `"%LOCALAPPDATA%\Programs\Sharee\sharee-cli.exe" radio status`
-   - Note the **BT address**, whether **Wi-Fi Direct** is available, and the **Firewall** status.
+1. Copy `dist\Sharee-Setup-<version>.exe` (from `scriptsuild-installer.ps1`) to each PC.
+2. Run it, click **OK**, and accept the admin prompt (firewall rules for the local network).
+3. Sharee starts in the tray. **Settings › This device** shows the name and ID.
+4. Check the radios and networks:
+   `& "$env:LOCALAPPDATA\Programs\Sharee\sharee-cli.exe" radio status` and `... info`
+   - Note whether **Wi-Fi Direct** is available, the **Firewall** status, and the
+     network interfaces with their link speeds.
 
 > Windows 11 24H2 and later: Wi-Fi Direct "no-router mode" may need
 > **Settings › Privacy & security › Location › Let desktop apps access your location** = On
@@ -32,17 +34,16 @@ and real network speed. Use this checklist with two Windows PCs ("A" sends, "B" 
 
 Record speeds: `sharee-cli send <B-device-id> <bigfile>` prints the average.
 
-### Measure speed against what the network can actually carry
+### Measure speed, CPU and memory
 
-Wi-Fi's quoted link rate is not what TCP gets, so first measure the real network,
-then Sharee on the same pair (Sharee's tray app must be closed on B for step 2;
-the CLI shows CPU and memory for each transfer):
+The CLI prints average speed, CPU time and peak memory after each transfer. Close the
+Sharee app on B first (it holds the port), then:
 
 | # | On B | On A | Expect |
 |---|------|------|--------|
-| S.1 | `sharee-cli netbench serve` | `sharee-cli netbench <B-ip>` | MB/s for 1, 2, 4 and 8 streams: the best one is the network's real ceiling |
-| S.2 | `sharee-cli serve --accept-all` | `sharee-cli send <B-id> <folder>` | Average MB/s at least 85–95% of S.1's best (when disks and CPU keep up) |
-| S.3 | — | `sharee-cli gen $HOME\sharee-test --files 3000 --total-mb 9000`, then repeat S.2 with it | Fresh files are slower the first time only if antivirus is the limit |
+| S.1 | `sharee-cli serve --accept-all` | `sharee-cli send <B-id> <one large file>` | Close to the network's real speed (Wi-Fi delivers well below its quoted link rate) |
+| S.2 | same | `sharee-cli send <B-id> <folder with thousands of files>` | Similar MB/s for files of a few MB; tiny files are limited by Windows file creation (~1,000–2,500 files/s) |
+| S.3 | same, both PCs on Ethernet **and** Wi-Fi | `sharee-cli info` on A, then S.1 | The transfer uses the wired path (check the speed) |
 
 ## 2. No shared network — Bluetooth discovery + Wi-Fi Direct
 
@@ -73,15 +74,24 @@ the CLI shows CPU and memory for each transfer):
 | 4.5 | Tray icon › switch "Receiving off" / "Everyone" | Settings page reflects it |
 | 4.6 | Sign out and in | Sharee starts minimized in the tray (if "Start when I sign in" is on) |
 | 4.7 | Settings › Theme Dark/Light/System | Whole window switches |
-| 4.8 | Firewall: on a PC where you pressed *Cancel* on the Windows firewall prompt | Sharee shows a yellow banner; **Fix** asks for admin once and the banner goes away |
+| 4.8 | Firewall: on a PC where you pressed *No* on the setup's admin prompt | Sharee shows a yellow banner; **Fix** asks for admin once and the banner goes away |
 
 ## 5. Security checks
 
 * Codes on both screens must match before you accept from an unknown PC
   (turn on **Settings › Security › Confirm the code** to enforce it).
 * Settings › Security › **Reset identity** on A → B no longer auto-accepts A (new device).
-* Automated tests (`cargo test`) already cover: wrong identity refused, path traversal
-  (`..\`, `C:\`, `CON`, `file:stream`) never escaping the save folder, resume, decline, receiving-off.
+* Automated tests (`cargo test --workspace`) already cover: wrong identity refused, path
+  traversal (`..\`, `C:\`, `CON`, `file:stream`) never escaping the save folder, pause and
+  resume (also after a restart), receiver cancel leaving nothing behind, decline,
+  receiving-off, and Bluetooth never being chosen for transfers.
 
 When something fails, attach `%APPDATA%\Sharee\logs\sharee.log.*` from both PCs
 (Settings › History & advanced › Log detail = Debug for more detail).
+
+## 6. Install and uninstall
+
+| # | Do this | Expect |
+|---|---------|--------|
+| 6.1 | Run the setup again over an installed copy | "Update Sharee" prompt; settings, trusted devices and history kept |
+| 6.2 | **Settings › Apps › Sharee › Uninstall** | Sharee closes; program folder, shortcut, Explorer menu, start-up entry and firewall rules are removed; `%APPDATA%\Sharee` (settings) stays |

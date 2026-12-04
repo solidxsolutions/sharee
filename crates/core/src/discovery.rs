@@ -37,6 +37,23 @@ pub struct Announce {
     /// Effective link speed (Mbit/s) of the interface this announcement was sent on, so
     /// the other side can pick the fastest path. Added last: older builds ignore it.
     pub link_mbps: u32,
+    /// `netif::LINK_*`: whether that interface is wired or Wi-Fi.
+    pub link_kind: u8,
+}
+
+/// Layout of builds that announced the speed but not the kind of link.
+#[derive(Deserialize)]
+struct AnnounceV2 {
+    magic: [u8; 6],
+    version: u16,
+    kind: u8,
+    id: DeviceId,
+    name: String,
+    fingerprint: Fingerprint,
+    tcp_port: u16,
+    bt_addr: Option<u64>,
+    receiving: bool,
+    link_mbps: u32,
 }
 
 /// Announcement layout of builds that predate `link_mbps`.
@@ -60,6 +77,22 @@ impl Announce {
     pub fn decode(b: &[u8]) -> Option<Self> {
         let a: Announce = match postcard::from_bytes(b) {
             Ok(a) => a,
+            Err(_) if postcard::from_bytes::<AnnounceV2>(b).is_ok() => {
+                let o: AnnounceV2 = postcard::from_bytes(b).ok()?;
+                Announce {
+                    magic: o.magic,
+                    version: o.version,
+                    kind: o.kind,
+                    id: o.id,
+                    name: o.name,
+                    fingerprint: o.fingerprint,
+                    tcp_port: o.tcp_port,
+                    bt_addr: o.bt_addr,
+                    receiving: o.receiving,
+                    link_mbps: o.link_mbps,
+                    link_kind: 0,
+                }
+            }
             Err(_) => {
                 let o: AnnounceV1 = postcard::from_bytes(b).ok()?;
                 Announce {
@@ -73,6 +106,7 @@ impl Announce {
                     bt_addr: o.bt_addr,
                     receiving: o.receiving,
                     link_mbps: 0,
+                    link_kind: 0,
                 }
             }
         };
@@ -128,7 +162,7 @@ fn send_on_iface(ip: Ipv4Addr, bcast: Ipv4Addr, port: u16, payload: &[u8]) -> io
     Ok(())
 }
 
-fn make_announce(inner: &Inner, kind: u8, link_mbps: u32) -> Announce {
+fn make_announce(inner: &Inner, kind: u8, link_mbps: u32, link_kind: u8) -> Announce {
     let s = inner.settings.read();
     Announce {
         magic: MAGIC,
@@ -141,6 +175,7 @@ fn make_announce(inner: &Inner, kind: u8, link_mbps: u32) -> Announce {
         bt_addr: *inner.bt_addr.lock(),
         receiving: s.effective_receive_mode() != ReceiveMode::Off,
         link_mbps,
+        link_kind,
     }
 }
 
@@ -184,7 +219,13 @@ pub(crate) async fn run(inner: Arc<Inner>) {
                 first = false;
                 if mode == ReceiveMode::Off && kind == 0 { continue; }
                 for (ip, b) in &ifaces {
-                    let payload = make_announce(&inner, kind, crate::netif::speed_of_local_ip(*ip)).encode();
+                    let payload = make_announce(
+                        &inner,
+                        kind,
+                        crate::netif::speed_of_local_ip(*ip),
+                        crate::netif::kind_of_local_ip(*ip),
+                    )
+                    .encode();
                     let _ = send_on_iface(*ip, *b, port, &payload);
                 }
             }
@@ -208,10 +249,11 @@ pub(crate) async fn run(inner: Arc<Inner>) {
                         bt_addr: a.bt_addr,
                         receiving: a.receiving,
                         link_mbps: a.link_mbps,
+                        link_kind: a.link_kind,
                     });
                 }
                 if a.kind == 1 && inner.settings.read().effective_receive_mode() != ReceiveMode::Off {
-                    let reply = make_announce(&inner, 0, crate::netif::speed_towards(ip)).encode();
+                    let reply = make_announce(&inner, 0, crate::netif::speed_towards(ip), crate::netif::kind_towards(ip)).encode();
                     let _ = sock.send_to(&reply, SocketAddr::from((ip, port))).await;
                 }
             }
@@ -236,6 +278,7 @@ mod tests {
             bt_addr: Some(5),
             receiving: true,
             link_mbps: 1000,
+            link_kind: 1,
         };
         assert_eq!(Announce::decode(&a.encode()), Some(a.clone()));
         assert_eq!(Announce::decode(b"hello"), None);
@@ -264,6 +307,6 @@ mod tests {
             receiving: true,
         })
         .unwrap();
-        assert_eq!(Announce::decode(&old), Some(Announce { link_mbps: 0, ..a }));
+        assert_eq!(Announce::decode(&old), Some(Announce { link_mbps: 0, link_kind: 0, ..a.clone() }));
     }
 }

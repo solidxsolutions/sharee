@@ -56,6 +56,68 @@ pub fn local_link_for(ip: Ipv4Addr, ifs: &[LocalIf]) -> Option<&LocalIf> {
     ifs.iter().filter(|l| l.contains(ip)).max_by_key(|l| l.prefix)
 }
 
+/// Kind of link, as announced to other devices.
+pub const LINK_UNKNOWN: u8 = 0;
+pub const LINK_WIRED: u8 = 1;
+pub const LINK_WIRELESS: u8 = 2;
+
+impl LocalIf {
+    pub fn kind(&self) -> u8 {
+        if self.wired {
+            LINK_WIRED
+        } else if self.wireless {
+            LINK_WIRELESS
+        } else {
+            LINK_UNKNOWN
+        }
+    }
+}
+
+/// Kind of the interface that owns local address `ip`.
+pub fn kind_of_local_ip(ip: Ipv4Addr) -> u8 {
+    local_interfaces().iter().find(|l| l.ip == ip).map(|l| l.kind()).unwrap_or(LINK_UNKNOWN)
+}
+
+/// Kind of the local interface that reaches `ip` directly.
+pub fn kind_towards(ip: Ipv4Addr) -> u8 {
+    let ifs = local_interfaces();
+    local_link_for(ip, &ifs).map(|l| l.kind()).unwrap_or(LINK_UNKNOWN)
+}
+
+/// The network path to one address of another device.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PathInfo {
+    pub addr: SocketAddr,
+    /// Slower end of the path, Mbit/s (0 = unknown).
+    pub mbps: u32,
+    pub local: u8,
+    pub peer: u8,
+}
+
+impl PathInfo {
+    /// Both PCs are on Wi-Fi: traffic crosses the air twice through the access point,
+    /// so a direct Wi-Fi link is usually faster.
+    pub fn wifi_both_ends(&self) -> bool {
+        self.local == LINK_WIRELESS && self.peer == LINK_WIRELESS
+    }
+}
+
+/// Describes the path to `addr` given what the device announced for it.
+pub fn path_info(addr: SocketAddr, peer_mbps: u32, peer_kind: u8) -> PathInfo {
+    let ifs = local_interfaces();
+    let local = match addr.ip() {
+        IpAddr::V4(v4) => local_link_for(v4, &ifs).cloned(),
+        IpAddr::V6(_) => None,
+    };
+    let local_mbps = local.as_ref().map(|l| l.effective_mbps()).unwrap_or(0);
+    let mbps = match (local_mbps, peer_mbps) {
+        (0, p) => p,
+        (l, 0) => l,
+        (l, p) => l.min(p),
+    };
+    PathInfo { addr, mbps, local: local.map(|l| l.kind()).unwrap_or(LINK_UNKNOWN), peer: peer_kind }
+}
+
 /// Effective speed of the interface that owns local address `ip` (0 = unknown).
 pub fn speed_of_local_ip(ip: Ipv4Addr) -> u32 {
     local_interfaces()

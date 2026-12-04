@@ -95,6 +95,9 @@ pub enum Frame {
     Complete { ok: bool, message: String },
     Cancel { reason: String },
     Ping,
+    /// Receiver → sender after `AllSent`: pieces still missing (a data stream broke).
+    /// Items not listed are complete. The sender resends and says `AllSent` again.
+    Need(Vec<ItemHave>),
 }
 
 fn invalid<E: std::fmt::Display>(e: E) -> io::Error {

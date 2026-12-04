@@ -98,6 +98,9 @@ pub struct Radios {
     joined_flag: AtomicBool,
 }
 
+/// Transfers at least this big may switch from shared Wi-Fi to a direct Wi-Fi link.
+const DIRECT_LINK_MIN_BYTES: u64 = 1 << 30;
+
 impl Radios {
     pub async fn start(engine: Engine, on_event: RadioHandler) -> Arc<Radios> {
         let (caps, wfd) = tokio::task::spawn_blocking(|| (bt::query(), crate::wifi_direct::supported()))
@@ -308,10 +311,23 @@ impl Radios {
         }
     }
 
-    /// Picks a working route to `peer` following the user's preference.
-    pub async fn route_to(self: &Arc<Self>, peer: &Peer, progress: &(dyn Fn(String) + Send + Sync)) -> Result<Route> {
+    /// Picks the fastest working route to `peer` for a transfer of about `bytes`,
+    /// following the user's preference.
+    pub async fn route_to(self: &Arc<Self>, peer: &Peer, bytes: u64, progress: &(dyn Fn(String) + Send + Sync)) -> Result<Route> {
         let s = self.engine.settings();
+        // A shared network is reachable, but when both PCs are on Wi-Fi every byte
+        // crosses the air twice (through the access point). For a big transfer a direct
+        // Wi-Fi link is faster, worth its ~10 s setup and the receiver briefly leaving
+        // its network. Wired paths, small transfers and unknown links stay on the LAN.
+        let direct_first = s.wifi_direct_enabled
+            && bytes >= DIRECT_LINK_MIN_BYTES
+            && peer.has_ble()
+            && peer.wifi_direct_capable
+            && self.state.lock().wfd_supported
+            && s.lan_enabled
+            && peer.lan_path().map(|p| p.wifi_both_ends()).unwrap_or(false);
         let order = match s.preferred_link {
+            PreferredLink::Auto | PreferredLink::Bluetooth if direct_first => vec![LinkKind::WifiDirect, LinkKind::Lan],
             PreferredLink::Auto | PreferredLink::Bluetooth => vec![LinkKind::Lan, LinkKind::WifiDirect],
             PreferredLink::Lan => vec![LinkKind::Lan],
             PreferredLink::WifiDirect => vec![LinkKind::WifiDirect],
@@ -332,6 +348,9 @@ impl Radios {
                 LinkKind::WifiDirect if s.wifi_direct_enabled => {
                     if !peer.has_ble() || !peer.wifi_direct_capable {
                         continue;
+                    }
+                    if direct_first {
+                        progress(format!("Both PCs are on Wi-Fi — using a faster direct link to {}…", peer.name));
                     }
                     if !self.state.lock().wfd_supported {
                         errors.push("this PC's Wi-Fi does not support Wi-Fi Direct".into());

@@ -122,3 +122,28 @@ pub fn free_space(path: &std::path::Path) -> Option<u64> {
 pub fn free_space(_path: &std::path::Path) -> Option<u64> {
     None
 }
+
+/// Total size of files under `paths`, counting stops once it reaches `limit`.
+pub fn total_size_up_to(paths: &[std::path::PathBuf], limit: u64) -> u64 {
+    fn walk(p: &std::path::Path, acc: &mut u64, limit: u64) {
+        if *acc >= limit {
+            return;
+        }
+        match std::fs::metadata(p) {
+            Ok(m) if m.is_dir() => {
+                if let Ok(rd) = std::fs::read_dir(p) {
+                    for e in rd.flatten() {
+                        walk(&e.path(), acc, limit);
+                    }
+                }
+            }
+            Ok(m) => *acc += m.len(),
+            Err(_) => {}
+        }
+    }
+    let mut acc = 0;
+    for p in paths {
+        walk(p, &mut acc, limit);
+    }
+    acc
+}
