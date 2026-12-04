@@ -11,6 +11,8 @@ pub mod discovery;
 pub mod engine;
 pub mod history;
 pub mod identity;
+pub mod metrics;
+pub mod netif;
 pub mod paths;
 pub mod peers;
 pub mod protocol;

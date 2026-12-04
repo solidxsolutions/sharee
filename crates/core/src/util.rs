@@ -100,3 +100,25 @@ mod tests {
         assert_eq!(initials(""), "?");
     }
 }
+
+/// Free space available to this user on the volume holding `path`, if known.
+#[cfg(windows)]
+pub fn free_space(path: &std::path::Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut avail = 0u64;
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut avail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(avail)
+}
+
+#[cfg(not(windows))]
+pub fn free_space(_path: &std::path::Path) -> Option<u64> {
+    None
+}

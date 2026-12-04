@@ -68,6 +68,9 @@ pub struct App {
     st: Mutex<UiState>,
     exe: PathBuf,
     toast_gen: Arc<std::sync::atomic::AtomicU64>,
+    /// A coalesced transfers-list refresh is scheduled (progress from several
+    /// transfers within 100 ms becomes one UI update).
+    progress_refresh: std::sync::atomic::AtomicBool,
 }
 
 // Models live on the UI thread.
@@ -150,6 +153,7 @@ impl App {
             st: Mutex::new(UiState::default()),
             exe: std::env::current_exe().unwrap_or_default(),
             toast_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            progress_refresh: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -458,7 +462,14 @@ impl App {
                     r.code = p.code;
                 }
                 drop(st);
-                self.refresh_transfers();
+                if !self.progress_refresh.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                    let me = self.clone();
+                    self.rt.spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                        me.progress_refresh.store(false, std::sync::atomic::Ordering::Release);
+                        me.refresh_transfers();
+                    });
+                }
             }
             EngineEvent::Finished(res) => self.on_finished(res),
             EngineEvent::TextReceived { from, text } => {
@@ -1099,7 +1110,7 @@ impl App {
             a.set_s_preferred_link(match s.preferred_link { PreferredLink::Auto => 0, PreferredLink::Lan => 1, PreferredLink::WifiDirect => 2, PreferredLink::Bluetooth => 3 });
             a.set_s_port(s.tcp_port as i32);
             a.set_s_streams(STREAMS.iter().position(|v| *v == s.parallel_streams).unwrap_or(0) as i32);
-            a.set_s_chunk(CHUNKS.iter().position(|v| *v == s.chunk_size_mib).unwrap_or(2) as i32);
+            a.set_s_chunk(CHUNKS.iter().position(|v| *v == s.chunk_size_mib).unwrap_or(0) as i32);
             a.set_s_compression(match s.compression { Compression::Auto => 0, Compression::Off => 1, Compression::On => 2 });
             a.set_s_bandwidth(s.bandwidth_limit_mbs as i32);
             a.set_s_require_code(s.require_code_for_new);

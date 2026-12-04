@@ -74,7 +74,12 @@ pub fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
 
 /// "photo.jpg" → "photo (1).jpg", "photo (2).jpg"... first name that doesn't exist.
 pub fn unique_path(p: &Path) -> PathBuf {
-    if !p.exists() {
+    unique_path_with(p, |c| c.exists())
+}
+
+/// Like [`unique_path`], with a custom "is this name taken?" test.
+pub fn unique_path_with(p: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
+    if !taken(p) {
         return p.to_path_buf();
     }
     let parent = p.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -89,7 +94,7 @@ pub fn unique_path(p: &Path) -> PathBuf {
             None => format!("{stem} ({i})"),
         };
         let cand = parent.join(name);
-        if !cand.exists() {
+        if !taken(&cand) {
             return cand;
         }
     }

@@ -58,7 +58,10 @@ sharee-cli info                           # name, device ID, fingerprint, port
 sharee-cli serve --accept-all             # receive without the UI
 sharee-cli list                           # devices on the network
 sharee-cli send <device-id|name|ip:port> file1 folder2 --text "hi"
-sharee-cli bench --size-mb 2048           # engine throughput on loopback
+sharee-cli bench --size-mb 2048           # engine throughput on loopback (or: bench <folder>)
+sharee-cli bench <folder> --link-mbit 940 --rtt-ms 1   # through a simulated link
+sharee-cli gen <dir> --files 3000 --total-mb 9000      # make benchmark data
+sharee-cli netbench serve | netbench <ip> # raw TCP speed between two PCs (no encryption, no disk)
 sharee-cli radio status | ble-scan | ble-beacon | wfd-host | wfd-join <token> | bt-serve | bt-send <addr> <files>
 ```
 
@@ -73,10 +76,22 @@ Use `--config <folder>` to run a second instance on the same PC.
    * The **receive mode** decides who may send: Off, Trusted only, Everyone for 10 minutes, or Everyone.
    * Trusted devices are accepted automatically; anyone else gets a prompt plus a notification.
 3. `Accept` lists the chunks the receiver already has (resume) or files it skips.
-4. The sender opens up to N more streams and sends chunks from a shared queue.
-   * Each chunk carries its BLAKE3 hash and is optionally LZ4-compressed (automatic only on Bluetooth).
-   * The receiver writes into pre-allocated `.sharee-part` files.
-5. `AllSent` → the receiver checks it has every chunk, renames the files into place
-   (keep both / replace / skip), and replies `Complete`.
+4. The sender streams every chunk with no per-chunk or per-file round trips:
+   * A read-ahead stage opens and reads up to 32 files/chunks at once (opening a
+     file on Windows waits for the antivirus scan, so many must be in flight), within
+     a memory budget, and hashes each chunk with BLAKE3.
+   * Data streams (4 to start, growing to 8 while each new one raises throughput)
+     pull ready chunks from that queue; header and data go out in one write.
+   * Chunks are 1 MiB; small files travel back-to-back as single chunks.
+   * Compression is off except on Bluetooth (LZ4); TLS 1.3 AES-GCM always encrypts.
+5. The receiver reads each stream continuously and hands chunks to 16 disk-writer
+   jobs, which verify the hash, write positionally into `.sharee-part` files and
+   rename each file into place (keep both / replace / skip) as soon as it is complete.
+   When the writers fall behind, the streams stop reading and TCP slows the sender.
+6. `AllSent` → the receiver checks it has every chunk and replies `Complete`.
+
+When a device is reachable on several networks, the fastest path is used: each PC
+announces the link speed of each interface, and wired links beat Wi-Fi's quoted rate.
+See [PERFORMANCE.md](PERFORMANCE.md) for measurements.
 
 See [TESTING.md](TESTING.md) for the two-PC checklist.

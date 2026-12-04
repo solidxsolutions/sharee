@@ -44,6 +44,14 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
+# Faster-to-build optimised profile for benchmarking/profiling iterations.
+[profile.perf]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+strip = false
+debug = "line-tables-only"
+
 # Keep debug builds usable: optimise dependencies (crypto, hashing, UI) even in dev.
 [profile.dev.package."*"]
 opt-level = 2

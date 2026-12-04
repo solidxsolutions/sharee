@@ -121,6 +121,14 @@ pub struct Tls {
     acceptor: TlsAcceptor,
 }
 
+/// rustls asks the socket for at most 4–16 KB per read; a read buffer underneath it
+/// turns ~250 system calls per 4 MiB chunk into ~16.
+const SOCKET_READ_BUFFER: usize = 256 * 1024;
+
+fn buffered(io: BoxStream) -> tokio::io::BufReader<BoxStream> {
+    tokio::io::BufReader::with_capacity(SOCKET_READ_BUFFER, io)
+}
+
 impl Tls {
     pub fn new(id: &Identity) -> anyhow::Result<Self> {
         let p = provider();
@@ -152,7 +160,7 @@ impl Tls {
     pub async fn connect(&self, io: BoxStream) -> io::Result<(BoxStream, Fingerprint)> {
         let name = ServerName::try_from("sharee.local")
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-        let s = self.connector.connect(name, io).await?;
+        let s = self.connector.connect(name, buffered(io)).await?;
         let fp = s
             .get_ref()
             .1
@@ -165,7 +173,7 @@ impl Tls {
 
     /// Server side handshake. Returns the stream and the client's fingerprint.
     pub async fn accept(&self, io: BoxStream) -> io::Result<(BoxStream, Fingerprint)> {
-        let s = self.acceptor.accept(io).await?;
+        let s = self.acceptor.accept(buffered(io)).await?;
         let fp = s
             .get_ref()
             .1

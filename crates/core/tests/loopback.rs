@@ -330,3 +330,170 @@ async fn pause_then_resume_sends_only_the_rest() {
     assert_eq!(results[1].state, TransferState::Done);
     assert!(same(&big, &save.join("movie.bin")));
 }
+
+fn files_under(p: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = walk(p).into_iter().filter(|x| x.is_file()).collect();
+    v.sort();
+    v
+}
+
+fn make_folder(root: &Path, files: usize, size: usize) -> PathBuf {
+    let folder = root.join("Album");
+    std::fs::create_dir_all(folder.join("sub")).unwrap();
+    for i in 0..files {
+        let dir = if i % 2 == 0 { folder.clone() } else { folder.join("sub") };
+        write_random(&dir.join(format!("photo-{i:03}.jpg")), size + i * 7, 100 + i as u64);
+    }
+    std::fs::write(folder.join("empty.txt"), b"").unwrap();
+    folder
+}
+
+fn assert_same_tree(src: &Path, dst: &Path) {
+    let a = files_under(src);
+    let b = files_under(dst);
+    let rel = |base: &Path, v: &[PathBuf]| v.iter().map(|p| p.strip_prefix(base).unwrap().to_path_buf()).collect::<Vec<_>>();
+    assert_eq!(rel(src, &a), rel(dst, &b), "file lists differ (duplicates or leftovers?)");
+    for (x, y) in a.iter().zip(&b) {
+        assert!(same(x, y), "{} differs", y.display());
+    }
+}
+
+/// Files finished before a pause are saved under their real names right away; after
+/// the receiving app restarts, resuming must neither resend nor duplicate them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_restart_resume_folder() {
+    let src = tempfile::tempdir().unwrap();
+    let folder = make_folder(src.path(), 24, 1024 * 1024);
+    let total: u64 = files_under(&folder).iter().map(|p| std::fs::metadata(p).unwrap().len()).sum();
+
+    let mut a = node(|s| {
+        s.bandwidth_limit_mbs = 6;
+        s.chunk_size_kib = 256;
+    })
+    .await;
+    // Receiver config lives in a folder we keep, so it can be "restarted".
+    let bdir = tempfile::tempdir().unwrap();
+    let save = bdir.path().join("recv");
+    let start_b = || async {
+        let (e, ev) = Engine::start(AppPaths::new(bdir.path().join("cfg")).unwrap(), StartOptions { port: Some(0), discovery: false })
+            .await
+            .unwrap();
+        let mut s = e.settings();
+        s.save_dir = save.clone();
+        s.receive_mode = ReceiveMode::Everyone;
+        e.update_settings(s).unwrap();
+        (e, ev)
+    };
+    let (b1, mut b1ev) = start_b().await;
+    let route1 = Route::Tcp { addrs: vec![format!("127.0.0.1:{}", b1.port()).parse().unwrap()], link: LinkKind::Loopback };
+    let b1c = b1.clone();
+    let accept1 = tokio::spawn(async move {
+        while let Some(ev) = b1ev.recv().await {
+            if let EngineEvent::Incoming(r) = ev {
+                b1c.respond(r.transfer, Decision::accept());
+            }
+        }
+    });
+    let id = a
+        .engine
+        .send(SendRequest { route: route1, expect: Some(b1.device_id()), peer_name: "B".into(), paths: vec![folder.clone()], text: None })
+        .unwrap();
+    loop {
+        match a.events.recv().await.unwrap() {
+            EngineEvent::Progress(p) if p.id == id && p.done > total / 2 => {
+                a.engine.pause(id);
+                break;
+            }
+            EngineEvent::Finished(r) if r.id == id => panic!("finished before pause: {:?}", r),
+            _ => {}
+        }
+    }
+    let r = wait_finished(&mut a.events, id).await;
+    assert_eq!(r.state, TransferState::Cancelled);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let saved_before_restart = files_under(&save.join("Album"))
+        .into_iter()
+        .filter(|p| !p.to_string_lossy().contains("sharee-part"))
+        .count();
+    assert!(saved_before_restart > 0, "no file was saved before the pause");
+    b1.shutdown();
+    accept1.abort();
+
+    // "Restart" the receiver: same identity and save folder, no in-memory state.
+    let (b2, mut b2ev) = start_b().await;
+    let route2 = Route::Tcp { addrs: vec![format!("127.0.0.1:{}", b2.port()).parse().unwrap()], link: LinkKind::Loopback };
+    let b2c = b2.clone();
+    tokio::spawn(async move {
+        while let Some(ev) = b2ev.recv().await {
+            if let EngineEvent::Incoming(r) = ev {
+                b2c.respond(r.transfer, Decision::accept());
+            }
+        }
+    });
+    let mut s = a.engine.settings();
+    s.bandwidth_limit_mbs = 0;
+    a.engine.update_settings(s).unwrap();
+    let id2 = a
+        .engine
+        .send(SendRequest { route: route2, expect: Some(b2.device_id()), peer_name: "B".into(), paths: vec![folder.clone()], text: None })
+        .unwrap();
+    let r2 = wait_finished(&mut a.events, id2).await;
+    assert_eq!(r2.state, TransferState::Done, "{}", r2.message);
+    assert!(r2.moved_bytes < total * 3 / 4, "resume re-sent too much ({} of {total} bytes)", r2.moved_bytes);
+    assert_same_tree(&folder, &save.join("Album"));
+    // No part files, sidecars or resume journal left behind.
+    assert!(files_under(&save).iter().all(|p| {
+        let n = p.to_string_lossy();
+        !n.contains("sharee-part") && !n.contains(".sharee-resume-")
+    }));
+}
+
+/// Many small files in parallel, multi-chunk files with small chunks, and a receiver
+/// cancel that must leave no files behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn small_chunks_and_receiver_cancel() {
+    let src = tempfile::tempdir().unwrap();
+    let folder = make_folder(src.path(), 120, 300 * 1024);
+
+    // 1. Full transfer with 128 KiB chunks: every file spans several chunks.
+    let mut a = node(|s| s.chunk_size_kib = 128).await;
+    let b = node(|_| {}).await;
+    let route = route_to(&b);
+    let (_eb, save, recv, _d) = auto_answer(b, true);
+    let id = a
+        .engine
+        .send(SendRequest { route, expect: None, peer_name: "B".into(), paths: vec![folder.clone()], text: None })
+        .unwrap();
+    assert_eq!(wait_finished(&mut a.events, id).await.state, TransferState::Done);
+    assert_eq!(recv.await.unwrap()[0].state, TransferState::Done);
+    assert_same_tree(&folder, &save.join("Album"));
+
+    // 2. The receiver cancels half-way: nothing it received stays on disk.
+    let mut a = node(|s| s.bandwidth_limit_mbs = 8).await;
+    let mut c = node(|_| {}).await;
+    let route = route_to(&c);
+    let ec = c.engine.clone();
+    let csave = c.save.clone();
+    let id = a
+        .engine
+        .send(SendRequest { route, expect: None, peer_name: "C".into(), paths: vec![folder.clone()], text: None })
+        .unwrap();
+    let mut rid = None;
+    loop {
+        match c.events.recv().await.unwrap() {
+            EngineEvent::Incoming(r) => ec.respond(r.transfer, Decision::accept()),
+            EngineEvent::Started(i) => rid = Some(i.id),
+            EngineEvent::Progress(p) if Some(p.id) == rid && p.done > 12 * 1024 * 1024 => {
+                ec.cancel(p.id);
+            }
+            EngineEvent::Finished(r) => {
+                assert_eq!(r.state, TransferState::Cancelled, "{}", r.message);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let r = wait_finished(&mut a.events, id).await;
+    assert_ne!(r.state, TransferState::Done);
+    assert!(files_under(&csave).is_empty(), "left behind: {:?}", files_under(&csave));
+}

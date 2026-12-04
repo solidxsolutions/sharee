@@ -7,33 +7,109 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::{oneshot, Notify, Semaphore};
 use tokio::time::timeout;
 
 use crate::engine::{Decision, End, EngineEvent, IncomingRequest, Inner, LinkKind, TransferState};
 use crate::identity::{verification_code, DeviceId, Fingerprint};
+use crate::metrics::{add_since, inc, METRICS as M};
 use crate::protocol::*;
 use crate::settings::{ConflictPolicy, ReceiveMode};
 use crate::stream::BoxStream;
 use crate::transfer::bitmap::Bitmap;
-use crate::transfer::sanitize::{sanitize_rel_path, unique_path};
-use crate::transfer::{chunk_count, chunk_len, fileio, TransferCtl, PAUSED_REASON};
+use crate::transfer::sanitize::{sanitize_rel_path, unique_path_with};
+use crate::transfer::{
+    chunk_count, chunk_len, fileio, kib_permits, memory_budget, BufPool, TransferCtl, PAUSED_REASON,
+};
+use crate::util::format_bytes;
 
 const PART_EXT: &str = "sharee-part";
+
+/// Disk-writer jobs in flight per incoming transfer. Creating and closing files is
+/// latency-bound on Windows (antivirus scans, NTFS metadata), so many run at once.
+const WRITE_OPS: u32 = 16;
 
 pub(crate) struct RecvItem {
     offer: OfferItem,
     rel: PathBuf,
     part: PathBuf,
+    /// Opened on the first chunk; closed as soon as the last chunk is written.
     file: Mutex<Option<Arc<File>>>,
+    /// The part file exists on disk (created by this attempt or an earlier one).
+    on_disk: AtomicBool,
+    has_sidecar: AtomicBool,
+    resumed: bool,
     bitmap: Mutex<Bitmap>,
     n_chunks: u32,
     skip: bool,
     unsaved: AtomicU32,
+    /// Where the finished file was saved (renamed into place as soon as complete).
+    saved_as: Mutex<Option<PathBuf>>,
+    /// Orders sidecar writes against saving the file, so no sidecar outlives its part.
+    sidecar_lock: Mutex<()>,
+}
+
+impl RecvItem {
+    fn new(offer: &OfferItem, rel: PathBuf, part: PathBuf, bitmap: Bitmap, n_chunks: u32, skip: bool, resumed: bool) -> Self {
+        Self {
+            offer: offer.clone(),
+            rel,
+            part,
+            file: Mutex::new(None),
+            on_disk: AtomicBool::new(resumed),
+            has_sidecar: AtomicBool::new(resumed),
+            resumed,
+            bitmap: Mutex::new(bitmap),
+            n_chunks,
+            skip,
+            unsaved: AtomicU32::new(0),
+            saved_as: Mutex::new(None),
+            sidecar_lock: Mutex::new(()),
+        }
+    }
+
+    /// The open part file, created on first use (blocking).
+    fn open(&self) -> std::io::Result<Arc<File>> {
+        let mut slot = self.file.lock();
+        if let Some(f) = &*slot {
+            return Ok(f.clone());
+        }
+        let t = Instant::now();
+        let f = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(!self.resumed)
+            .open(&self.part)?;
+        self.on_disk.store(true, Ordering::Release);
+        if !self.resumed && self.n_chunks > 1 {
+            // Chunks of one file arrive out of order on parallel streams: reserve the
+            // whole file so it stays contiguous and a full disk fails early.
+            f.set_len(self.offer.size)?;
+        }
+        add_since(&M.recv_file_open_ns, t);
+        let f = Arc::new(f);
+        *slot = Some(f.clone());
+        Ok(f)
+    }
+
+    /// Stamps the modification time and closes the file (blocking).
+    fn close(&self) {
+        let f = self.file.lock().take();
+        if let Some(f) = f {
+            let t = Instant::now();
+            if self.offer.mtime > 0 {
+                let _ = f.set_modified(UNIX_EPOCH + Duration::from_secs(self.offer.mtime));
+            }
+            drop(f);
+            add_since(&M.recv_file_close_ns, t);
+        }
+    }
 }
 
 pub(crate) struct Incoming {
@@ -47,6 +123,31 @@ pub(crate) struct Incoming {
     active_streams: AtomicUsize,
     notify: Notify,
     error: Mutex<Option<String>>,
+    pool: BufPool,
+    /// Bytes received but not yet on disk (KiB permits): bounds RAM, and when it runs
+    /// out the streams stop reading, which slows the sender down (TCP backpressure).
+    write_mem: Arc<Semaphore>,
+    budget_kib: u32,
+    write_ops: Arc<Semaphore>,
+    /// Set when the transfer stops: no new disk jobs start after this.
+    closed: AtomicBool,
+    policy: ConflictPolicy,
+    /// Names claimed by this transfer, so two files saved at once never pick one name.
+    claimed: Mutex<HashSet<PathBuf>>,
+    /// Records files already saved, so a paused transfer does not resend them.
+    journal: PathBuf,
+}
+
+/// Files an interrupted transfer already saved (pause/resume across restarts).
+#[derive(Serialize, Deserialize)]
+struct Journal {
+    sender: String,
+    /// (item index, saved path relative to the save folder)
+    placed: Vec<(u32, String)>,
+}
+
+fn journal_path(root: &Path, sig: &[u8; 32]) -> PathBuf {
+    root.join(format!(".sharee-resume-{}.json", hex::encode(&sig[..8])))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -87,6 +188,10 @@ fn load_sidecar(part: &Path, sender: &str, it: &OfferItem, chunk_size: u32) -> O
 
 impl Incoming {
     fn save_sidecar(&self, item: &RecvItem) {
+        let _g = item.sidecar_lock.lock();
+        if item.saved_as.lock().is_some() {
+            return; // already saved under its real name
+        }
         let bm = item.bitmap.lock().clone();
         let sc = Sidecar {
             sender: self.peer_hex.clone(),
@@ -96,7 +201,9 @@ impl Incoming {
             done: base64::engine::general_purpose::STANDARD.encode(bm.as_bytes()),
         };
         if let Ok(t) = serde_json::to_string(&sc) {
-            let _ = std::fs::write(sidecar_path(&item.part), t);
+            if std::fs::write(sidecar_path(&item.part), t).is_ok() {
+                item.has_sidecar.store(true, Ordering::Release);
+            }
         }
     }
 
@@ -106,9 +213,11 @@ impl Incoming {
             *e = Some(msg);
         }
         drop(e);
-        self.notify.notify_waiters();
+        self.notify.notify_one();
     }
 
+    /// Takes one chunk off the network and hands it to a disk-writer job, so the stream
+    /// can read the next chunk while this one is verified and written.
     async fn receive_chunk<R: AsyncRead + Unpin + ?Sized>(
         self: &Arc<Self>,
         h: ChunkHeader,
@@ -125,80 +234,175 @@ impl Incoming {
         if h.raw_len as u64 != expect || h.len > self.chunk_size + 4096 {
             bail!("chunk has the wrong size");
         }
-        let mut data = vec![0u8; h.len as usize];
-        r.read_exact(&mut data).await?;
+        let len = h.len as usize;
+        let t = Instant::now();
+        let mem = self
+            .write_mem
+            .clone()
+            .acquire_many_owned(kib_permits(self.pool.class(len)).min(self.budget_kib))
+            .await
+            .map_err(|_| anyhow!("transfer stopped"))?;
+        add_since(&M.recv_wait_write_ns, t);
+        let mut buf = self.pool.get(len);
+        let t = Instant::now();
+        r.read_exact(&mut buf[..len]).await?;
+        add_since(&M.recv_net_read_ns, t);
+        inc(&M.recv_chunks, 1);
         if item.skip {
             bail!("received data for a skipped file");
         }
         if item.bitmap.lock().get(h.index) {
+            self.pool.put(buf);
             return Ok(()); // duplicate (harmless)
         }
-        let file = item
-            .file
-            .lock()
+        let t = Instant::now();
+        let op = self
+            .write_ops
             .clone()
-            .ok_or_else(|| anyhow!("file already closed"))?;
-        let offset = h.index as u64 * self.chunk_size as u64;
-        tokio::task::spawn_blocking(move || -> Result<()> {
-            let raw = if h.compressed {
-                lz4_flex::block::decompress(&data, h.raw_len as usize)
-                    .map_err(|e| anyhow!("corrupt compressed chunk: {e}"))?
-            } else {
-                data
-            };
-            if raw.len() != h.raw_len as usize || blake3::hash(&raw).as_bytes() != &h.hash {
-                bail!("chunk failed the integrity check");
+            .acquire_owned()
+            .await
+            .map_err(|_| anyhow!("transfer stopped"))?;
+        add_since(&M.recv_wait_write_ns, t);
+        if self.closed.load(Ordering::Acquire) {
+            bail!("transfer stopped");
+        }
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let r = this.write_chunk(h, &buf[..len]);
+            this.pool.put(buf);
+            drop(mem);
+            if let Err(e) = r {
+                this.fail(format!("{e:#}"));
             }
-            fileio::write_all_at(&file, &raw, offset).context("writing to disk")?;
-            Ok(())
-        })
-        .await??;
+            drop(op);
+        });
+        Ok(())
+    }
 
-        let newly = {
+    /// Verifies and writes one chunk, then records it (blocking).
+    fn write_chunk(&self, h: ChunkHeader, data: &[u8]) -> Result<()> {
+        let item = &self.items[h.item as usize];
+        let decompressed;
+        let raw: &[u8] = if h.compressed {
+            decompressed = lz4_flex::block::decompress(data, h.raw_len as usize)
+                .map_err(|e| anyhow!("corrupt compressed chunk: {e}"))?;
+            &decompressed
+        } else {
+            data
+        };
+        let t = Instant::now();
+        if raw.len() != h.raw_len as usize || blake3::hash(raw).as_bytes() != &h.hash {
+            bail!("chunk failed the integrity check");
+        }
+        add_since(&M.recv_hash_ns, t);
+        let file = item
+            .open()
+            .with_context(|| format!("creating {}", item.part.display()))?;
+        let t = Instant::now();
+        fileio::write_all_at(&file, raw, h.index as u64 * self.chunk_size as u64).context("writing to disk")?;
+        add_since(&M.recv_disk_write_ns, t);
+        drop(file);
+        let (newly, complete) = {
             let mut b = item.bitmap.lock();
             let was = b.get(h.index);
             b.set(h.index);
-            !was
+            (!was, b.is_complete())
         };
         if newly {
-            self.ctl.add_progress(h.raw_len as u64);
-            let left = self.remaining.fetch_sub(1, Ordering::AcqRel) - 1;
-            if item.unsaved.fetch_add(1, Ordering::AcqRel) + 1 >= 32 {
+            if complete {
+                item.close();
+                self.place(item)?;
+            } else if item.unsaved.fetch_add(1, Ordering::AcqRel) + 1 >= 32 {
                 item.unsaved.store(0, Ordering::Release);
                 self.save_sidecar(item);
             }
-            if left == 0 {
-                self.notify.notify_waiters();
+            self.ctl.add_progress(h.raw_len as u64);
+            if self.remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
+                self.notify.notify_one();
             }
         }
         Ok(())
     }
 
+    /// Renames a finished part file to its final name (blocking).
+    fn place(&self, it: &RecvItem) -> Result<()> {
+        let dest = self.root.join(&it.rel);
+        let target = {
+            // Only choosing the name is serialised; the renames run in parallel.
+            let mut claimed = self.claimed.lock();
+            let t = match self.policy {
+                ConflictPolicy::Overwrite if !dest.is_dir() && !claimed.contains(&dest) => dest,
+                _ => unique_path_with(&dest, |c| claimed.contains(c) || c.exists()),
+            };
+            claimed.insert(t.clone());
+            t
+        };
+        rename_retry(&it.part, &target).with_context(|| format!("saving {}", target.display()))?;
+        let _g = it.sidecar_lock.lock();
+        *it.saved_as.lock() = Some(target);
+        if it.has_sidecar.swap(false, Ordering::AcqRel) {
+            let _ = std::fs::remove_file(sidecar_path(&it.part));
+        }
+        Ok(())
+    }
+
+    /// Stops new disk jobs and waits for running ones to finish.
+    async fn drain_writes(&self) {
+        self.closed.store(true, Ordering::Release);
+        let _all = self.write_ops.acquire_many(WRITE_OPS).await;
+    }
+
     /// Closes files and keeps partial data for a later resume.
     fn keep_partials(&self) {
-        for it in &self.items {
-            if it.offer.kind == ItemKind::File && !it.skip {
+        let mut placed = Vec::new();
+        for (i, it) in self.items.iter().enumerate() {
+            if it.offer.kind != ItemKind::File {
+                continue;
+            }
+            if let Some(p) = it.saved_as.lock().clone() {
+                if let Ok(rel) = p.strip_prefix(&self.root) {
+                    placed.push((i as u32, rel.to_string_lossy().into_owned()));
+                }
+                continue;
+            }
+            if !it.skip {
                 it.file.lock().take();
-                if !it.bitmap.lock().is_complete() || it.n_chunks == 0 {
+                if it.on_disk.load(Ordering::Acquire) {
                     self.save_sidecar(it);
                 }
             }
         }
-    }
-
-    /// Closes files and deletes partial data (receiver cancelled).
-    fn discard_partials(&self) {
-        for it in &self.items {
-            if it.offer.kind == ItemKind::File && !it.skip {
-                it.file.lock().take();
-                let _ = std::fs::remove_file(&it.part);
-                let _ = std::fs::remove_file(sidecar_path(&it.part));
+        if !placed.is_empty() {
+            let j = Journal { sender: self.peer_hex.clone(), placed };
+            if let Ok(t) = serde_json::to_string(&j) {
+                let _ = std::fs::write(&self.journal, t);
             }
         }
     }
 
-    /// Moves every completed part file into place. Returns top-level saved paths.
-    fn finalize(&self, policy: ConflictPolicy) -> Result<Vec<PathBuf>> {
+    /// Closes files and deletes partial data (receiver cancelled), including files this
+    /// attempt already saved, so a cancelled transfer leaves nothing behind.
+    fn discard_partials(&self) {
+        for it in &self.items {
+            if it.offer.kind == ItemKind::File && !it.skip {
+                if let Some(p) = it.saved_as.lock().take() {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            if it.offer.kind == ItemKind::File && !it.skip && it.on_disk.load(Ordering::Acquire) {
+                it.file.lock().take();
+                let _ = std::fs::remove_file(&it.part);
+                if it.has_sidecar.load(Ordering::Acquire) {
+                    let _ = std::fs::remove_file(sidecar_path(&it.part));
+                }
+            }
+        }
+        let _ = std::fs::remove_file(&self.journal);
+    }
+
+    /// Creates folders and saves anything not yet in place (empty files). Returns the
+    /// top-level saved paths.
+    fn finalize(&self) -> Result<Vec<PathBuf>> {
         let mut tops: Vec<PathBuf> = Vec::new();
         let mut push_top = |p: PathBuf| {
             if !tops.contains(&p) {
@@ -217,26 +421,23 @@ impl Incoming {
                 }
                 ItemKind::File if it.skip => {
                     if single {
-                        push_top(dest);
+                        push_top(it.saved_as.lock().clone().unwrap_or(dest));
                     }
                 }
                 ItemKind::File => {
                     if !it.bitmap.lock().is_complete() {
                         bail!("{} is incomplete", it.offer.path);
                     }
-                    if let Some(f) = it.file.lock().take() {
-                        if it.offer.mtime > 0 {
-                            let _ = f.set_modified(UNIX_EPOCH + Duration::from_secs(it.offer.mtime));
+                    if it.saved_as.lock().is_none() {
+                        if it.n_chunks == 0 && !it.on_disk.load(Ordering::Acquire) {
+                            // Empty file: no chunk ever created it.
+                            let f = File::create(&it.part).with_context(|| format!("creating {}", it.part.display()))?;
+                            *it.file.lock() = Some(Arc::new(f));
                         }
-                        drop(f);
+                        it.close();
+                        self.place(it)?;
                     }
-                    let target = match policy {
-                        ConflictPolicy::Overwrite if !dest.is_dir() => dest.clone(),
-                        _ => unique_path(&dest),
-                    };
-                    rename_retry(&it.part, &target)
-                        .with_context(|| format!("saving {}", target.display()))?;
-                    let _ = std::fs::remove_file(sidecar_path(&it.part));
+                    let target = it.saved_as.lock().clone().unwrap_or(dest);
                     if single {
                         push_top(target);
                     } else if let Some(first) = it.rel.components().next() {
@@ -245,6 +446,7 @@ impl Incoming {
                 }
             }
         }
+        let _ = std::fs::remove_file(&self.journal);
         Ok(tops)
     }
 }
@@ -264,17 +466,29 @@ fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     Err(last.unwrap())
 }
 
+/// Checks paths and resume state and creates folders. Files themselves are created
+/// lazily by the writer jobs, so a large folder starts transferring immediately.
 fn prepare(
     root: &Path,
     offer: &Offer,
     peer_hex: &str,
     policy: ConflictPolicy,
+    journal: &Path,
 ) -> Result<Vec<RecvItem>> {
     let mut items = Vec::with_capacity(offer.items.len());
     if !offer.items.is_empty() {
         std::fs::create_dir_all(root).with_context(|| format!("creating {}", root.display()))?;
     }
-    for it in &offer.items {
+    // Files an earlier, interrupted attempt of this same offer already saved.
+    let placed: std::collections::HashMap<u32, PathBuf> = std::fs::read_to_string(journal)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Journal>(&t).ok())
+        .filter(|j| j.sender == peer_hex)
+        .map(|j| j.placed.into_iter().map(|(i, p)| (i, root.join(p))).filter(|(_, p)| p.is_file()).collect())
+        .unwrap_or_default();
+    let mut dirs: HashSet<PathBuf> = HashSet::new();
+    let mut need = 0u64;
+    for (idx, it) in offer.items.iter().enumerate() {
         let rel = sanitize_rel_path(&it.path)
             .ok_or_else(|| anyhow!("refused unsafe path in offer: {:?}", it.path))?;
         let full = root.join(&rel);
@@ -282,59 +496,38 @@ fn prepare(
             bail!("refused path outside the save folder");
         }
         match it.kind {
-            ItemKind::Dir => items.push(RecvItem {
-                offer: it.clone(),
-                rel,
-                part: full,
-                file: Mutex::new(None),
-                bitmap: Mutex::new(Bitmap::new(0)),
-                n_chunks: 0,
-                skip: false,
-                unsaved: AtomicU32::new(0),
-            }),
+            ItemKind::Dir => items.push(RecvItem::new(it, rel, full, Bitmap::new(0), 0, false, false)),
             ItemKind::File => {
                 let n = chunk_count(it.size, offer.chunk_size);
                 if let Some(p) = full.parent() {
-                    std::fs::create_dir_all(p)?;
+                    if dirs.insert(p.to_path_buf()) {
+                        std::fs::create_dir_all(p)?;
+                    }
                 }
                 let part = part_path(&full);
+                if let Some(saved) = placed.get(&(idx as u32)) {
+                    let item = RecvItem::new(it, rel, part, Bitmap::full(n), n, true, false);
+                    *item.saved_as.lock() = Some(saved.clone());
+                    items.push(item);
+                    continue;
+                }
                 if policy == ConflictPolicy::Skip && full.exists() {
-                    items.push(RecvItem {
-                        offer: it.clone(),
-                        rel,
-                        part,
-                        file: Mutex::new(None),
-                        bitmap: Mutex::new(Bitmap::full(n)),
-                        n_chunks: n,
-                        skip: true,
-                        unsaved: AtomicU32::new(0),
-                    });
+                    items.push(RecvItem::new(it, rel, part, Bitmap::full(n), n, true, false));
                     continue;
                 }
                 let resumed = load_sidecar(&part, peer_hex, it, offer.chunk_size);
-                let file = OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create(true)
-                    .truncate(false)
-                    .open(&part)
-                    .with_context(|| format!("creating {}", part.display()))?;
                 if resumed.is_none() {
-                    file.set_len(0)?;
+                    need += it.size;
                 }
-                // Pre-allocates the space (fails early when the disk is full).
-                file.set_len(it.size).context("not enough disk space")?;
-                items.push(RecvItem {
-                    offer: it.clone(),
-                    rel,
-                    part,
-                    file: Mutex::new(Some(Arc::new(file))),
-                    bitmap: Mutex::new(resumed.unwrap_or_else(|| Bitmap::new(n))),
-                    n_chunks: n,
-                    skip: false,
-                    unsaved: AtomicU32::new(0),
-                });
+                let is_resumed = resumed.is_some();
+                let bm = resumed.unwrap_or_else(|| Bitmap::new(n));
+                items.push(RecvItem::new(it, rel, part, bm, n, false, is_resumed));
             }
+        }
+    }
+    if let Some(free) = crate::util::free_space(root) {
+        if free < need.saturating_add(64 << 20) {
+            bail!("Not enough disk space ({} needed, {} free)", format_bytes(need), format_bytes(free));
         }
     }
     Ok(items)
@@ -496,12 +689,20 @@ pub(crate) async fn handle_control(
     inner.register(ctl.clone(), Some(peer_id), Vec::new());
 
     let peer_hex = hex::encode(peer_fp);
+    let journal = journal_path(&root, &sig);
     let prep = {
         let root = root.clone();
         let offer = offer.clone();
         let peer_hex = peer_hex.clone();
         let policy = settings.conflict_policy;
-        tokio::task::spawn_blocking(move || prepare(&root, &offer, &peer_hex, policy)).await?
+        let journal = journal.clone();
+        tokio::task::spawn_blocking(move || {
+            let t = Instant::now();
+            let r = prepare(&root, &offer, &peer_hex, policy, &journal);
+            add_since(&M.recv_prepare_ns, t);
+            r
+        })
+        .await?
     };
     let items = match prep {
         Ok(i) => i,
@@ -537,6 +738,7 @@ pub(crate) async fn handle_control(
     }
     ctl.done.store(already, Ordering::Relaxed);
 
+    let budget = memory_budget(offer.chunk_size);
     let inc = Arc::new(Incoming {
         ctl: ctl.clone(),
         peer_fp,
@@ -548,6 +750,14 @@ pub(crate) async fn handle_control(
         active_streams: AtomicUsize::new(0),
         notify: Notify::new(),
         error: Mutex::new(None),
+        pool: BufPool::new(offer.chunk_size as usize, budget),
+        write_mem: Arc::new(Semaphore::new(kib_permits(budget) as usize)),
+        budget_kib: kib_permits(budget),
+        write_ops: Arc::new(Semaphore::new(WRITE_OPS as usize)),
+        closed: AtomicBool::new(false),
+        policy: settings.conflict_policy,
+        claimed: Mutex::new(HashSet::new()),
+        journal,
     });
     inner.incoming.lock().insert(offer.transfer, inc.clone());
 
@@ -567,13 +777,21 @@ pub(crate) async fn handle_control(
 
     let end = receive_until_done(&inc, &mut rd, &mut wr).await;
     inner.incoming.lock().remove(&offer.transfer);
+    // Let in-flight disk writes finish before closing or renaming anything.
+    inc.drain_writes().await;
 
     let (end, paths) = match end {
         Ok(()) => {
             ctl.set_state(TransferState::Finishing);
             let inc2 = inc.clone();
-            let policy = settings.conflict_policy;
-            match tokio::task::spawn_blocking(move || inc2.finalize(policy)).await? {
+            match tokio::task::spawn_blocking(move || {
+                let t = Instant::now();
+                let r = inc2.finalize();
+                add_since(&M.recv_finalize_ns, t);
+                r
+            })
+            .await?
+            {
                 Ok(paths) => {
                     let _ = send_frame(&mut wr, &Frame::Complete { ok: true, message: String::new() }).await;
                     (End::Done, paths)
@@ -713,9 +931,13 @@ pub(crate) async fn handle_data(
     inc.active_streams.fetch_add(1, Ordering::AcqRel);
     let r: Result<()> = async {
         loop {
+            let t = Instant::now();
             tokio::select! {
                 f = read_frame(&mut stream) => match f? {
-                    Frame::Chunk(h) => inc.receive_chunk(h, &mut stream).await?,
+                    Frame::Chunk(h) => {
+                        add_since(&M.recv_net_read_ns, t);
+                        inc.receive_chunk(h, &mut stream).await?
+                    }
                     Frame::StreamDone | Frame::Cancel { .. } => break,
                     Frame::Ping => {}
                     other => bail!("unexpected frame on data stream: {other:?}"),

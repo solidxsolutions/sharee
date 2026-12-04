@@ -24,8 +24,9 @@ pub struct Peer {
     pub id: DeviceId,
     pub name: String,
     pub fingerprint: Option<Fingerprint>,
-    /// LAN endpoints with last-seen time, most recent first.
-    pub lan_addrs: Vec<(SocketAddr, Instant)>,
+    /// LAN endpoints with last-seen time and the link speed the device announced for
+    /// that address (Mbit/s, 0 = unknown), most recent first.
+    pub lan_addrs: Vec<(SocketAddr, Instant, u32)>,
     /// Endpoint hinted in a BLE presence beacon.
     pub ble_lan_hint: Option<SocketAddr>,
     pub bt_addr: Option<u64>,
@@ -75,7 +76,8 @@ impl Peer {
         self.bt_addr.is_some() && self.bt_transfer_capable
     }
     pub fn addrs(&self) -> Vec<SocketAddr> {
-        let mut v: Vec<SocketAddr> = self.lan_addrs.iter().map(|(a, _)| *a).collect();
+        // Fastest path first (e.g. Ethernet before Wi-Fi when both reach the device).
+        let mut v = crate::netif::rank(&self.lan_addrs.iter().map(|(a, _, m)| (*a, *m)).collect::<Vec<_>>());
         if let Some(h) = self.ble_lan_hint {
             if !v.contains(&h) {
                 v.push(h);
@@ -104,6 +106,8 @@ pub struct LanSighting<'a> {
     pub addr: SocketAddr,
     pub bt_addr: Option<u64>,
     pub receiving: bool,
+    /// Link speed the device announced for this address (Mbit/s, 0 = unknown).
+    pub link_mbps: u32,
 }
 
 impl PeerRegistry {
@@ -124,7 +128,7 @@ impl PeerRegistry {
         let mut map = self.peers.lock();
         let now = Instant::now();
         let p = map.entry(s.id).or_insert_with(|| Peer::new(s.id));
-        let was_new = p.last_lan.is_none() || !p.lan_addrs.iter().any(|(a, _)| *a == s.addr);
+        let was_new = p.last_lan.is_none() || !p.lan_addrs.iter().any(|(a, _, _)| *a == s.addr);
         let changed = was_new || p.name != s.name || p.receiving != s.receiving;
         p.name = s.name.to_string();
         p.fingerprint = Some(s.fingerprint);
@@ -133,8 +137,8 @@ impl PeerRegistry {
         }
         p.receiving = s.receiving;
         p.last_lan = Some(now);
-        p.lan_addrs.retain(|(a, _)| *a != s.addr);
-        p.lan_addrs.insert(0, (s.addr, now));
+        p.lan_addrs.retain(|(a, _, _)| *a != s.addr);
+        p.lan_addrs.insert(0, (s.addr, now, s.link_mbps));
         drop(map);
         if changed {
             self.touch();
@@ -241,7 +245,7 @@ impl PeerRegistry {
         let mut changed = false;
         map.retain(|_, p| {
             let before = p.lan_addrs.len();
-            p.lan_addrs.retain(|(_, t)| t.elapsed() < LAN_TTL);
+            p.lan_addrs.retain(|(_, t, _)| t.elapsed() < LAN_TTL);
             if p.lan_addrs.len() != before {
                 changed = true;
             }
@@ -292,6 +296,7 @@ mod tests {
             addr: "192.168.1.5:47800".parse().unwrap(),
             bt_addr: Some(42),
             receiving: true,
+            link_mbps: 1000,
         });
         let list = r.list();
         assert_eq!(list.len(), 1);

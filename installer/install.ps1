@@ -15,6 +15,7 @@ param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Sharee'
 $exe = Join-Path $dest 'sharee.exe'
+$cli = Join-Path $dest 'sharee-cli.exe'
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sharee.lnk'
 
 function Invoke-Elevated([string[]]$commands) {
@@ -35,7 +36,10 @@ function Stop-Sharee {
 
 if ($Uninstall) {
     Stop-Sharee
-    Invoke-Elevated @("netsh advfirewall firewall delete rule name=all program=`"$exe`"") | Out-Null
+    Invoke-Elevated @(
+        "netsh advfirewall firewall delete rule name=all program=`"$exe`"",
+        "netsh advfirewall firewall delete rule name=all program=`"$cli`""
+    ) | Out-Null
     Remove-Item $shortcut -ErrorAction SilentlyContinue
     foreach ($k in @('HKCU:\Software\Classes\*\shell\Sharee', 'HKCU:\Software\Classes\Directory\shell\Sharee', 'HKCU:\Software\Classes\AppUserModelId\Sharee.Desktop')) {
         Remove-Item -Path $k -Recurse -ErrorAction SilentlyContinue
@@ -54,7 +58,7 @@ if (-not $src) { throw "sharee.exe not found. Build it first:  cargo build --rel
 Stop-Sharee
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item (Join-Path $src 'sharee.exe') $exe -Force
-if (Test-Path (Join-Path $src 'sharee-cli.exe')) { Copy-Item (Join-Path $src 'sharee-cli.exe') (Join-Path $dest 'sharee-cli.exe') -Force }
+if (Test-Path (Join-Path $src 'sharee-cli.exe')) { Copy-Item (Join-Path $src 'sharee-cli.exe') $cli -Force }
 
 $ws = New-Object -ComObject WScript.Shell
 $lnk = $ws.CreateShortcut($shortcut)
@@ -64,11 +68,14 @@ $lnk.Description = 'Sharee - nearby file sharing'
 $lnk.Save()
 
 Write-Host 'Allowing Sharee through Windows Firewall (local network only)...'
-$ok = Invoke-Elevated @(
-    "netsh advfirewall firewall delete rule name=all program=`"$exe`"",
-    "netsh advfirewall firewall add rule name=`"Sharee (TCP-In)`" dir=in action=allow program=`"$exe`" protocol=TCP remoteip=LocalSubnet profile=any",
-    "netsh advfirewall firewall add rule name=`"Sharee (UDP-In)`" dir=in action=allow program=`"$exe`" protocol=UDP remoteip=LocalSubnet profile=any"
-)
+# The command-line tool (used for speed tests between PCs) gets the same rules.
+$rules = @()
+foreach ($p in @(@($exe, 'Sharee'), @($cli, 'Sharee CLI'))) {
+    $rules += "netsh advfirewall firewall delete rule name=all program=`"$($p[0])`""
+    $rules += "netsh advfirewall firewall add rule name=`"$($p[1]) (TCP-In)`" dir=in action=allow program=`"$($p[0])`" protocol=TCP remoteip=LocalSubnet profile=any"
+    $rules += "netsh advfirewall firewall add rule name=`"$($p[1]) (UDP-In)`" dir=in action=allow program=`"$($p[0])`" protocol=UDP remoteip=LocalSubnet profile=any"
+}
+$ok = Invoke-Elevated $rules
 if (-not $ok) { Write-Warning 'Firewall not configured. Use Settings > Security > Firewall > Fix inside Sharee later.' }
 
 Start-Process -FilePath $exe

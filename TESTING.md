@@ -32,6 +32,18 @@ and real network speed. Use this checklist with two Windows PCs ("A" sends, "B" 
 
 Record speeds: `sharee-cli send <B-device-id> <bigfile>` prints the average.
 
+### Measure speed against what the network can actually carry
+
+Wi-Fi's quoted link rate is not what TCP gets, so first measure the real network,
+then Sharee on the same pair (Sharee's tray app must be closed on B for step 2;
+the CLI shows CPU and memory for each transfer):
+
+| # | On B | On A | Expect |
+|---|------|------|--------|
+| S.1 | `sharee-cli netbench serve` | `sharee-cli netbench <B-ip>` | MB/s for 1, 2, 4 and 8 streams: the best one is the network's real ceiling |
+| S.2 | `sharee-cli serve --accept-all` | `sharee-cli send <B-id> <folder>` | Average MB/s at least 85–95% of S.1's best (when disks and CPU keep up) |
+| S.3 | — | `sharee-cli gen $HOME\sharee-test --files 3000 --total-mb 9000`, then repeat S.2 with it | Fresh files are slower the first time only if antivirus is the limit |
+
 ## 2. No shared network — Bluetooth discovery + Wi-Fi Direct
 
 | # | Do this | Expect |

@@ -9,8 +9,9 @@ use sharee_core::*;
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+mod bench;
 #[cfg(windows)]
 mod radios;
 
@@ -53,13 +54,62 @@ enum Cmd {
         #[arg(long)]
         text: Option<String>,
     },
-    /// Measure engine throughput over loopback (two engines in this process).
+    /// Measure engine throughput: two engines in this process send PATHS (or a
+    /// generated single file of --size-mb) over loopback or a simulated link.
     Bench {
+        paths: Vec<PathBuf>,
         #[arg(long, default_value_t = 2048)]
         size_mb: u64,
         /// Parallel streams (0 = auto).
         #[arg(long, default_value_t = 0)]
         streams: u8,
+        /// Chunk size in KiB (0 = settings default).
+        #[arg(long, default_value_t = 0)]
+        chunk_kb: u32,
+        /// Simulate a link of this many Mbit/s (0 = plain loopback).
+        #[arg(long, default_value_t = 0.0)]
+        link_mbit: f64,
+        /// Round-trip time of the simulated link, ms.
+        #[arg(long, default_value_t = 0.0)]
+        rtt_ms: f64,
+        #[arg(long, default_value_t = 1)]
+        runs: u32,
+        /// Name printed on RESULT lines.
+        #[arg(long, default_value = "bench")]
+        label: String,
+    },
+    /// Create benchmark data: FILES files of random data totalling TOTAL_MB.
+    Gen {
+        dir: PathBuf,
+        #[arg(long, default_value_t = 3000)]
+        files: u32,
+        #[arg(long, default_value_t = 9000)]
+        total_mb: u64,
+        #[arg(long, default_value_t = 4)]
+        min_kb: u64,
+        #[arg(long, default_value_t = 65536)]
+        max_kb: u64,
+    },
+    /// Copy PATHS with the OS file copy to measure the disk-only ceiling.
+    DiskCopy { paths: Vec<PathBuf> },
+    /// Raw TCP throughput (no encryption, no disk): `netbench serve` on one PC, then
+    /// `netbench <ip>` on the other. Without a target: in-process loopback / --link-mbit.
+    Netbench {
+        target: Option<String>,
+        #[arg(long, default_value_t = 47805)]
+        bench_port: u16,
+        /// Streams (0 = try 1, 2, 4 and 8).
+        #[arg(long, default_value_t = 0)]
+        streams: usize,
+        #[arg(long, default_value_t = 8.0)]
+        secs: f64,
+        #[arg(long, default_value_t = 0.0)]
+        link_mbit: f64,
+        #[arg(long, default_value_t = 0.0)]
+        rtt_ms: f64,
+        /// Leave socket buffers to Windows auto-tuning instead of 4 MiB.
+        #[arg(long)]
+        os_buffers: bool,
     },
     /// Windows radio diagnostics (Bluetooth LE, Wi-Fi Direct, Bluetooth RFCOMM).
     #[cfg(windows)]
@@ -94,6 +144,15 @@ async fn main() -> Result<()> {
             println!("Receiving:   {}", s.effective_receive_mode().label());
             println!("Save folder: {}", s.save_dir.display());
             println!("Config:      {}", e.paths().root.display());
+            for l in sharee_core::netif::local_interfaces() {
+                println!(
+                    "Network:     {}/{}  {} Mbit/s{}",
+                    l.ip,
+                    l.prefix,
+                    l.mbps,
+                    if l.wired { " (wired)" } else if l.wireless { " (Wi-Fi, ranked at half)" } else { "" }
+                );
+            }
         }
         Cmd::Serve { accept_all, save } => serve(&cli.config, cli.port, accept_all, save).await?,
         Cmd::List { secs } => {
@@ -103,7 +162,14 @@ async fn main() -> Result<()> {
             print_peers(&e.peers());
         }
         Cmd::Send { target, paths, text } => send(&cli.config, cli.port, target, paths, text).await?,
-        Cmd::Bench { size_mb, streams } => bench(size_mb, streams).await?,
+        Cmd::Bench { paths, size_mb, streams, chunk_kb, link_mbit, rtt_ms, runs, label } => {
+            bench::bench(bench::BenchOpts { paths, size_mb, streams, chunk_kb, link_mbit, rtt_ms, runs, label }).await?
+        }
+        Cmd::Gen { dir, files, total_mb, min_kb, max_kb } => bench::gen(&dir, files, total_mb, min_kb, max_kb)?,
+        Cmd::DiskCopy { paths } => bench::disk_copy(&paths)?,
+        Cmd::Netbench { target, bench_port, streams, secs, link_mbit, rtt_ms, os_buffers } => {
+            bench::netbench(target, bench_port, streams, secs, link_mbit, rtt_ms, os_buffers).await?
+        }
         #[cfg(windows)]
         Cmd::Radio(cmd) => radios::run(cmd, &cli.config, cli.port).await?,
     }
@@ -160,6 +226,7 @@ async fn serve(config: &Option<PathBuf>, port: Option<u16>, accept_all: bool, sa
     #[cfg(windows)]
     let _radios = radios::start_background(&e).await;
     println!("Press Ctrl+C to stop.");
+    let mut started: std::collections::HashMap<TransferId, (bench::ProcStats, bench::MemSampler)> = Default::default();
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
@@ -192,17 +259,25 @@ async fn serve(config: &Option<PathBuf>, port: Option<u16>, accept_all: bool, sa
                         e.respond(r.transfer, if accept { Decision::accept() } else { Decision::decline() });
                     }
                     EngineEvent::TextReceived { from, text } => println!("Text from {from}: {text}"),
-                    EngineEvent::Started(i) => println!("{} {} — {}", if i.incoming { "⇣" } else { "⇡" }, i.title, i.peer_name),
+                    EngineEvent::Started(i) => {
+                        println!("{} {} — {}", if i.incoming { "⇣" } else { "⇡" }, i.title, i.peer_name);
+                        started.insert(i.id, (bench::proc_stats(), bench::MemSampler::start()));
+                    }
                     EngineEvent::Progress(p) => {
                         let pct = if p.total > 0 { p.done as f64 * 100.0 / p.total as f64 } else { 0.0 };
                         print!("\r  {:>5.1}%  {:>12}  {}        ", pct, format_speed(p.speed), p.state.label());
                         let _ = std::io::stdout().flush();
                     }
-                    EngineEvent::Finished(r) => println!(
-                        "\n  {} — {} ({} in {:.1}s, avg {}) {}",
-                        r.state.label(), r.title, format_bytes(r.moved_bytes), r.duration_secs,
-                        format_speed(r.moved_bytes as f64 / r.duration_secs.max(0.001)), r.message
-                    ),
+                    EngineEvent::Finished(r) => {
+                        println!(
+                            "\n  {} — {} ({} in {:.1}s, avg {}) {}",
+                            r.state.label(), r.title, format_bytes(r.moved_bytes), r.duration_secs,
+                            format_speed(r.moved_bytes as f64 / r.duration_secs.max(0.001)), r.message
+                        );
+                        if let Some((p0, mem)) = started.remove(&r.id) {
+                            print_proc_stats(p0, mem, r.duration_secs);
+                        }
+                    }
                     EngineEvent::Warning(w) => println!("Warning: {w}"),
                     _ => {}
                 }
@@ -237,6 +312,8 @@ async fn resolve_target(e: &Engine, target: &str) -> Result<(Route, Option<Devic
 
 pub async fn run_send(e: &Engine, rx: &mut tokio::sync::mpsc::UnboundedReceiver<EngineEvent>, req: SendRequest) -> Result<()> {
     let id = e.send(req)?;
+    let p0 = bench::proc_stats();
+    let mem = bench::MemSampler::start();
     let mut code_shown = false;
     while let Some(ev) = rx.recv().await {
         match ev {
@@ -263,6 +340,7 @@ pub async fn run_send(e: &Engine, rx: &mut tokio::sync::mpsc::UnboundedReceiver<
                     format_speed(r.moved_bytes as f64 / r.duration_secs.max(0.001)),
                     r.message
                 );
+                print_proc_stats(p0, mem, r.duration_secs);
                 if r.state != TransferState::Done {
                     std::process::exit(2);
                 }
@@ -280,51 +358,16 @@ async fn send(config: &Option<PathBuf>, port: Option<u16>, target: String, paths
     run_send(&e, &mut rx, SendRequest { route, expect, peer_name: name, paths, text }).await
 }
 
-async fn bench(size_mb: u64, streams: u8) -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let file = tmp.path().join("bench.bin");
-    println!("Writing a {size_mb} MB test file…");
-    {
-        let mut f = std::io::BufWriter::new(std::fs::File::create(&file)?);
-        let mut block = vec![0u8; 1 << 20];
-        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
-        for _ in 0..size_mb {
-            for c in block.chunks_mut(8) {
-                x ^= x << 13;
-                x ^= x >> 7;
-                x ^= x << 17;
-                c.copy_from_slice(&x.to_le_bytes()[..c.len()]);
-            }
-            f.write_all(&block)?;
-        }
-    }
-    let mk = |name: &str| -> Result<AppPaths> { Ok(AppPaths::new(tmp.path().join(name))?) };
-    let (a, mut arx) = Engine::start(mk("a")?, StartOptions { port: Some(0), discovery: false }).await?;
-    let (b, mut brx) = Engine::start(mk("b")?, StartOptions { port: Some(0), discovery: false }).await?;
-    let mut sa = a.settings();
-    sa.parallel_streams = streams;
-    a.update_settings(sa)?;
-    let mut sb = b.settings();
-    sb.save_dir = tmp.path().join("out");
-    sb.receive_mode = ReceiveMode::Everyone;
-    b.update_settings(sb)?;
-    let b2 = b.clone();
-    tokio::spawn(async move {
-        while let Some(ev) = brx.recv().await {
-            if let EngineEvent::Incoming(r) = ev {
-                b2.respond(r.transfer, Decision::accept());
-            }
-        }
-    });
-    let route = Route::Tcp { addrs: vec![format!("127.0.0.1:{}", b.port()).parse()?], link: LinkKind::Loopback };
-    let t = Instant::now();
-    run_send(&a, &mut arx, SendRequest { route, expect: Some(b.device_id()), peer_name: "bench".into(), paths: vec![file], text: None }).await?;
-    let secs = t.elapsed().as_secs_f64();
+/// CPU and memory used by this process during one transfer.
+fn print_proc_stats(p0: bench::ProcStats, mem: bench::MemSampler, secs: f64) {
+    let cpu = bench::proc_stats().cpu_secs - p0.cpu_secs;
+    let (ws, private) = mem.finish();
     println!(
-        "Loopback throughput: {} ({} MB in {:.2}s, TLS 1.3 + BLAKE3 + disk read/write)",
-        format_speed(size_mb as f64 * 1_048_576.0 / secs),
-        size_mb,
-        secs
+        "  CPU {:.1}s ({:.0}% of one core, {:.1}% of this PC) · peak memory {} (private {})",
+        cpu,
+        cpu / secs.max(0.001) * 100.0,
+        cpu / secs.max(0.001) / bench::cpus() * 100.0,
+        format_bytes(ws),
+        format_bytes(private)
     );
-    Ok(())
 }

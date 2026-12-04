@@ -17,6 +17,77 @@ use crate::engine::{LinkKind, TransferState};
 use crate::identity::Fingerprint;
 use crate::protocol::TransferId;
 
+/// Buffers for small files: one size, so they are reused rather than grown.
+pub(crate) const SMALL_BUF: usize = 256 * 1024;
+
+/// Reusable I/O buffers in two size classes (small files / full chunks), so a transfer
+/// neither allocates and zeroes a buffer per chunk nor lets a tiny file pin a big one.
+pub(crate) struct BufPool {
+    small: Mutex<Vec<Vec<u8>>>,
+    big: Mutex<Vec<Vec<u8>>>,
+    big_len: usize,
+    keep_big: usize,
+}
+
+impl BufPool {
+    /// `big_len`: largest buffer needed (a chunk plus framing); `budget`: the transfer's
+    /// memory budget, which bounds how many big buffers are worth keeping.
+    pub fn new(big_len: usize, budget: usize) -> Self {
+        Self {
+            small: Mutex::new(Vec::new()),
+            big: Mutex::new(Vec::new()),
+            big_len,
+            keep_big: budget / big_len.max(1) + 2,
+        }
+    }
+
+    /// Size of the buffer [`get`](Self::get) returns for `len` bytes: charge this
+    /// against the memory budget.
+    pub fn class(&self, len: usize) -> usize {
+        if len <= SMALL_BUF {
+            SMALL_BUF
+        } else {
+            self.big_len.max(len)
+        }
+    }
+
+    /// A buffer of `class(len)` bytes. Its contents are unspecified (old data).
+    pub fn get(&self, len: usize) -> Vec<u8> {
+        let c = self.class(len);
+        let list = if c == SMALL_BUF { &self.small } else { &self.big };
+        let mut v = list.lock().pop().unwrap_or_default();
+        if v.len() < c {
+            v.resize(c, 0);
+        }
+        v
+    }
+
+    pub fn put(&self, v: Vec<u8>) {
+        if v.len() == SMALL_BUF {
+            let mut f = self.small.lock();
+            if f.len() < 64 {
+                f.push(v);
+            }
+        } else if v.len() >= self.big_len {
+            let mut f = self.big.lock();
+            if f.len() < self.keep_big {
+                f.push(v);
+            }
+        }
+    }
+}
+
+/// Memory a transfer may hold in chunks that are read but not yet sent (sender), or
+/// received but not yet written (receiver). Bounds RAM and provides backpressure.
+pub(crate) fn memory_budget(chunk_size: u32) -> usize {
+    (chunk_size as usize * 12).clamp(32 << 20, 96 << 20)
+}
+
+/// Semaphore permits are counted in KiB so a budget fits in a u32.
+pub(crate) fn kib_permits(bytes: usize) -> u32 {
+    (bytes.div_ceil(1024)).max(1) as u32
+}
+
 /// Number of chunks a file of `size` bytes is split into.
 pub fn chunk_count(size: u64, chunk_size: u32) -> u32 {
     if size == 0 {

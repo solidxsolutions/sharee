@@ -4760,12 +4760,15 @@ dependencies = [
  "anyhow",
  "clap",
  "hex",
+ "parking_lot",
  "sharee-core",
  "sharee-platform-win",
+ "socket2 0.5.10",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

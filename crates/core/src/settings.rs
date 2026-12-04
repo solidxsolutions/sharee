@@ -106,6 +106,8 @@ pub struct Settings {
     /// 0 = automatic (depends on link).
     pub parallel_streams: u8,
     pub chunk_size_mib: u32,
+    /// Exact chunk size in KiB for benchmarking (0 = use `chunk_size_mib`). Not in the UI.
+    pub chunk_size_kib: u32,
     pub compression: Compression,
     /// MB/s, 0 = unlimited.
     pub bandwidth_limit_mbs: u32,
@@ -147,7 +149,8 @@ impl Default for Settings {
             tcp_port: 47800,
             discovery_port: 47801,
             parallel_streams: 0,
-            chunk_size_mib: 4,
+            chunk_size_mib: 1,
+            chunk_size_kib: 0,
             compression: Compression::Auto,
             bandwidth_limit_mbs: 0,
             require_code_for_new: false,
@@ -193,6 +196,9 @@ impl Settings {
             self.device_name = default_device_name();
         }
         self.chunk_size_mib = self.chunk_size_mib.clamp(1, 32);
+        if self.chunk_size_kib != 0 {
+            self.chunk_size_kib = self.chunk_size_kib.clamp(64, 32 * 1024);
+        }
         self.parallel_streams = self.parallel_streams.min(8);
         if self.tcp_port == 0 {
             self.tcp_port = 47800;
@@ -225,6 +231,9 @@ impl Settings {
     }
 
     pub fn chunk_size(&self) -> u32 {
+        if self.chunk_size_kib != 0 {
+            return self.chunk_size_kib.clamp(64, 32 * 1024) * 1024;
+        }
         self.chunk_size_mib.clamp(1, 32) * 1024 * 1024
     }
 }

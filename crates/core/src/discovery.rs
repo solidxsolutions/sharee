@@ -34,6 +34,23 @@ pub struct Announce {
     pub tcp_port: u16,
     pub bt_addr: Option<u64>,
     pub receiving: bool,
+    /// Effective link speed (Mbit/s) of the interface this announcement was sent on, so
+    /// the other side can pick the fastest path. Added last: older builds ignore it.
+    pub link_mbps: u32,
+}
+
+/// Announcement layout of builds that predate `link_mbps`.
+#[derive(Deserialize)]
+struct AnnounceV1 {
+    magic: [u8; 6],
+    version: u16,
+    kind: u8,
+    id: DeviceId,
+    name: String,
+    fingerprint: Fingerprint,
+    tcp_port: u16,
+    bt_addr: Option<u64>,
+    receiving: bool,
 }
 
 impl Announce {
@@ -41,7 +58,24 @@ impl Announce {
         postcard::to_stdvec(self).unwrap_or_default()
     }
     pub fn decode(b: &[u8]) -> Option<Self> {
-        let a: Announce = postcard::from_bytes(b).ok()?;
+        let a: Announce = match postcard::from_bytes(b) {
+            Ok(a) => a,
+            Err(_) => {
+                let o: AnnounceV1 = postcard::from_bytes(b).ok()?;
+                Announce {
+                    magic: o.magic,
+                    version: o.version,
+                    kind: o.kind,
+                    id: o.id,
+                    name: o.name,
+                    fingerprint: o.fingerprint,
+                    tcp_port: o.tcp_port,
+                    bt_addr: o.bt_addr,
+                    receiving: o.receiving,
+                    link_mbps: 0,
+                }
+            }
+        };
         (a.magic == MAGIC).then_some(a)
     }
 }
@@ -94,7 +128,7 @@ fn send_on_iface(ip: Ipv4Addr, bcast: Ipv4Addr, port: u16, payload: &[u8]) -> io
     Ok(())
 }
 
-fn make_announce(inner: &Inner, kind: u8) -> Announce {
+fn make_announce(inner: &Inner, kind: u8, link_mbps: u32) -> Announce {
     let s = inner.settings.read();
     Announce {
         magic: MAGIC,
@@ -106,6 +140,7 @@ fn make_announce(inner: &Inner, kind: u8) -> Announce {
         tcp_port: inner.port,
         bt_addr: *inner.bt_addr.lock(),
         receiving: s.effective_receive_mode() != ReceiveMode::Off,
+        link_mbps,
     }
 }
 
@@ -148,8 +183,8 @@ pub(crate) async fn run(inner: Arc<Inner>) {
                 let kind = if first || changed { 1 } else { 0 };
                 first = false;
                 if mode == ReceiveMode::Off && kind == 0 { continue; }
-                let payload = make_announce(&inner, kind).encode();
                 for (ip, b) in &ifaces {
+                    let payload = make_announce(&inner, kind, crate::netif::speed_of_local_ip(*ip)).encode();
                     let _ = send_on_iface(*ip, *b, port, &payload);
                 }
             }
@@ -172,10 +207,11 @@ pub(crate) async fn run(inner: Arc<Inner>) {
                         addr: SocketAddr::from((ip, a.tcp_port)),
                         bt_addr: a.bt_addr,
                         receiving: a.receiving,
+                        link_mbps: a.link_mbps,
                     });
                 }
                 if a.kind == 1 && inner.settings.read().effective_receive_mode() != ReceiveMode::Off {
-                    let reply = make_announce(&inner, 0).encode();
+                    let reply = make_announce(&inner, 0, crate::netif::speed_towards(ip)).encode();
                     let _ = sock.send_to(&reply, SocketAddr::from((ip, port))).await;
                 }
             }
@@ -199,8 +235,35 @@ mod tests {
             tcp_port: 47800,
             bt_addr: Some(5),
             receiving: true,
+            link_mbps: 1000,
         };
-        assert_eq!(Announce::decode(&a.encode()), Some(a));
+        assert_eq!(Announce::decode(&a.encode()), Some(a.clone()));
         assert_eq!(Announce::decode(b"hello"), None);
+        // An older build's announcement (no link speed) still decodes.
+        #[derive(Serialize)]
+        struct Old<'a> {
+            magic: [u8; 6],
+            version: u16,
+            kind: u8,
+            id: DeviceId,
+            name: &'a str,
+            fingerprint: Fingerprint,
+            tcp_port: u16,
+            bt_addr: Option<u64>,
+            receiving: bool,
+        }
+        let old = postcard::to_stdvec(&Old {
+            magic: MAGIC,
+            version: 1,
+            kind: 0,
+            id: a.id,
+            name: "PC",
+            fingerprint: a.fingerprint,
+            tcp_port: 47800,
+            bt_addr: Some(5),
+            receiving: true,
+        })
+        .unwrap();
+        assert_eq!(Announce::decode(&old), Some(Announce { link_mbps: 0, ..a }));
     }
 }
