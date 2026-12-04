@@ -59,6 +59,7 @@ pub enum PreferredLink {
     Auto,
     Lan,
     WifiDirect,
+    /// Old setting: transfers no longer use Bluetooth, so this behaves like `Auto`.
     Bluetooth,
 }
 
@@ -144,7 +145,7 @@ impl Default for Settings {
             ble_enabled: true,
             wifi_direct_enabled: true,
             wifi_direct_p2p_experimental: false,
-            bluetooth_transfer_enabled: true,
+            bluetooth_transfer_enabled: false,
             preferred_link: PreferredLink::Auto,
             tcp_port: 47800,
             discovery_port: 47801,
@@ -200,6 +201,11 @@ impl Settings {
             self.chunk_size_kib = self.chunk_size_kib.clamp(64, 32 * 1024);
         }
         self.parallel_streams = self.parallel_streams.min(8);
+        // Files only travel over fast links (LAN / Wi-Fi Direct), never Bluetooth.
+        self.bluetooth_transfer_enabled = false;
+        if self.preferred_link == PreferredLink::Bluetooth {
+            self.preferred_link = PreferredLink::Auto;
+        }
         if self.tcp_port == 0 {
             self.tcp_port = 47800;
         }
@@ -257,6 +263,16 @@ mod tests {
         let s2 = Settings::load(&p);
         assert_eq!(s2.device_name, "Only name");
         assert_eq!(s2.tcp_port, 47800);
+    }
+
+    #[test]
+    fn bluetooth_is_never_a_transfer_link() {
+        let mut s = Settings::default();
+        s.bluetooth_transfer_enabled = true;
+        s.preferred_link = PreferredLink::Bluetooth;
+        s.normalize();
+        assert!(!s.bluetooth_transfer_enabled);
+        assert_eq!(s.preferred_link, PreferredLink::Auto);
     }
 
     #[test]

@@ -4817,6 +4817,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharee-setup"
+version = "0.1.0"
+dependencies = [
+ "lz4_flex",
+ "sharee-platform-win",
+ "windows-sys 0.59.0",
+ "winreg",
+ "winresource",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

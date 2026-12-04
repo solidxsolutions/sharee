@@ -1,5 +1,6 @@
 //! Keeps the radios in line with the settings and picks the best link to a peer:
-//! LAN → Wi-Fi Direct (no-router mode) → Bluetooth RFCOMM.
+//! LAN → Wi-Fi Direct (no-router mode). Bluetooth only finds devices and carries the
+//! Wi-Fi Direct invite; file data never goes over Bluetooth.
 
 use anyhow::{bail, Result};
 use parking_lot::Mutex;
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use crate::ble::{BlePublisher, BleScanner};
 use crate::bt::{self, BtCaps};
-use crate::rfcomm::{RfcommOpener, RfcommServer};
+use crate::rfcomm::RfcommServer;
 use crate::wifi_direct::SoftAp;
 use crate::wlan::Wlan;
 
@@ -337,10 +338,9 @@ impl Radios {
     pub async fn route_to(self: &Arc<Self>, peer: &Peer, progress: &(dyn Fn(String) + Send + Sync)) -> Result<Route> {
         let s = self.engine.settings();
         let order = match s.preferred_link {
-            PreferredLink::Auto => vec![LinkKind::Lan, LinkKind::WifiDirect, LinkKind::Bluetooth],
+            PreferredLink::Auto | PreferredLink::Bluetooth => vec![LinkKind::Lan, LinkKind::WifiDirect],
             PreferredLink::Lan => vec![LinkKind::Lan],
             PreferredLink::WifiDirect => vec![LinkKind::WifiDirect],
-            PreferredLink::Bluetooth => vec![LinkKind::Bluetooth],
         };
         let mut errors: Vec<String> = Vec::new();
         for link in order {
@@ -374,16 +374,14 @@ impl Radios {
                         Err(e) => errors.push(format!("Wi-Fi Direct: {e}")),
                     }
                 }
-                LinkKind::Bluetooth if s.bluetooth_transfer_enabled => {
-                    if let (Some(addr), true) = (peer.bt_addr, peer.has_bt()) {
-                        return Ok(Route::Custom(Arc::new(RfcommOpener { addr })));
-                    }
-                }
                 _ => {}
             }
         }
         if errors.is_empty() {
-            bail!("{} can't be reached right now. Check that both PCs have Wi-Fi or Bluetooth on.", peer.name);
+            bail!(
+                "{} can't be reached over Wi-Fi right now. Put both PCs on the same network, or turn on Wi-Fi and Bluetooth for a direct Wi-Fi link.",
+                peer.name
+            );
         }
         bail!("Could not reach {}: {}", peer.name, errors.join("; "))
     }

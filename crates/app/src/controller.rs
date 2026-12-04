@@ -1107,7 +1107,7 @@ impl App {
             a.set_s_wifi_direct(s.wifi_direct_enabled);
             a.set_s_p2p(s.wifi_direct_p2p_experimental);
             a.set_s_bt_transfer(s.bluetooth_transfer_enabled);
-            a.set_s_preferred_link(match s.preferred_link { PreferredLink::Auto => 0, PreferredLink::Lan => 1, PreferredLink::WifiDirect => 2, PreferredLink::Bluetooth => 3 });
+            a.set_s_preferred_link(match s.preferred_link { PreferredLink::Auto | PreferredLink::Bluetooth => 0, PreferredLink::Lan => 1, PreferredLink::WifiDirect => 2 });
             a.set_s_port(s.tcp_port as i32);
             a.set_s_streams(STREAMS.iter().position(|v| *v == s.parallel_streams).unwrap_or(0) as i32);
             a.set_s_chunk(CHUNKS.iter().position(|v| *v == s.chunk_size_mib).unwrap_or(0) as i32);
@@ -1173,7 +1173,7 @@ impl App {
         s.wifi_direct_enabled = a.get_s_wifi_direct();
         s.wifi_direct_p2p_experimental = a.get_s_p2p();
         s.bluetooth_transfer_enabled = a.get_s_bt_transfer();
-        s.preferred_link = match a.get_s_preferred_link() { 1 => PreferredLink::Lan, 2 => PreferredLink::WifiDirect, 3 => PreferredLink::Bluetooth, _ => PreferredLink::Auto };
+        s.preferred_link = match a.get_s_preferred_link() { 1 => PreferredLink::Lan, 2 => PreferredLink::WifiDirect, _ => PreferredLink::Auto };
         s.tcp_port = a.get_s_port().clamp(1024, 65000) as u16;
         s.discovery_port = s.tcp_port.saturating_add(1);
         s.parallel_streams = STREAMS[a.get_s_streams().clamp(0, 6) as usize];

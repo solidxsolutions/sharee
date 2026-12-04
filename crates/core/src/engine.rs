@@ -710,6 +710,11 @@ impl Engine {
         if req.paths.is_empty() && req.text.as_deref().map(str::is_empty).unwrap_or(true) {
             bail!("Nothing to send");
         }
+        // Bluetooth only finds devices and sets up Wi-Fi Direct; data always goes over a
+        // fast Wi-Fi/Ethernet link.
+        if req.route.link() == LinkKind::Bluetooth {
+            bail!("Files are never sent over Bluetooth; connect both PCs to Wi-Fi or use Wi-Fi Direct");
+        }
         let id: TransferId = rand::random();
         let provisional = match (req.paths.len(), &req.text) {
             (0, Some(_)) => "Text".to_string(),

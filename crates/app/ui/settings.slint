@@ -94,7 +94,7 @@ export component SettingsPage inherits Rectangle {
                 }
                 SettingRow {
                     title: "Bluetooth discovery";
-                    description: "Find nearby PCs even without a shared network.";
+                    description: "Find nearby PCs even without a shared network. Files themselves always go over Wi-Fi or Ethernet.";
                     Switch { checked <=> AppState.s-ble; toggled => { AppState.settings-changed(); } }
                 }
                 SettingRow {
@@ -103,15 +103,10 @@ export component SettingsPage inherits Rectangle {
                     Switch { checked <=> AppState.s-wifi-direct; toggled => { AppState.settings-changed(); } }
                 }
                 SettingRow {
-                    title: "Bluetooth transfers";
-                    description: "Slow last resort (good for text and small files).";
-                    Switch { checked <=> AppState.s-bt-transfer; toggled => { AppState.settings-changed(); } }
-                }
-                SettingRow {
                     title: "Preferred connection";
                     ComboBox {
                         width: 200px;
-                        model: ["Automatic (fastest)", "Wi-Fi / LAN only", "Wi-Fi Direct only", "Bluetooth only"];
+                        model: ["Automatic (fastest)", "Wi-Fi / LAN only", "Wi-Fi Direct only"];
                         current-index <=> AppState.s-preferred-link;
                         selected => { AppState.settings-changed(); }
                     }

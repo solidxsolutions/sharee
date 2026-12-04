@@ -1,0 +1,22 @@
+[package]
+name = "sharee-setup"
+description = "Single-file Windows installer for Sharee (embeds sharee.exe and sharee-cli.exe)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sharee-setup"
+path = "src/main.rs"
+
+[dependencies]
+lz4_flex.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sharee-platform-win.workspace = true
+winreg = "0.52"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Threading", "Win32_System_Registry"] }
+
+[build-dependencies]
+lz4_flex.workspace = true
+winresource = "0.1"

@@ -36,10 +36,6 @@ pub enum RadioCmd {
         /// Files to send once joined (optional).
         paths: Vec<PathBuf>,
     },
-    /// Receive files over Bluetooth RFCOMM.
-    BtServe,
-    /// Send files over Bluetooth RFCOMM to the given address (AA:BB:CC:DD:EE:FF).
-    BtSend { addr: String, paths: Vec<PathBuf> },
 }
 
 fn parse_token(s: &str) -> Result<[u8; 6]> {
@@ -193,28 +189,6 @@ pub async fn run(cmd: RadioCmd, config: &Option<PathBuf>, port: Option<u16>) -> 
                 let _ = wlan.connect_profile(&p);
             }
             wlan.delete_profile(&ssid);
-        }
-        RadioCmd::BtServe => {
-            let caps = tokio::task::spawn_blocking(win::bt::query).await?;
-            println!(
-                "Bluetooth {} — on the other PC run: sharee-cli radio bt-send {} <files…>",
-                caps.summary(),
-                caps.address.map(win::bt::format_addr).unwrap_or("??".into())
-            );
-            // `serve` starts the radios, including the RFCOMM server.
-            crate::serve(config, port, true, None).await?;
-        }
-        RadioCmd::BtSend { addr, paths } => {
-            let a = win::bt::parse_addr(&addr).ok_or_else(|| anyhow!("address must look like AA:BB:CC:DD:EE:FF"))?;
-            let (e, mut rx) = crate::start(config, port, false).await?;
-            let req = SendRequest {
-                route: Route::Custom(Arc::new(win::rfcomm::RfcommOpener { addr: a })),
-                expect: None,
-                peer_name: addr.clone(),
-                paths,
-                text: None,
-            };
-            crate::run_send(&e, &mut rx, req).await?;
         }
     }
     Ok(())

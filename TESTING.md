@@ -1,6 +1,6 @@
 # Testing Sharee on two PCs
 
-Things a single PC can't test: Bluetooth discovery, Wi-Fi Direct, Bluetooth transfers,
+Things a single PC can't test: Bluetooth discovery, Wi-Fi Direct,
 and real network speed. Use this checklist with two Windows PCs ("A" sends, "B" receives).
 
 ## 0. Setup (both PCs)
@@ -55,13 +55,12 @@ the CLI shows CPU and memory for each transfer):
 | 2.5 | Wait ~1 min after it finishes | B reconnects to its normal Wi-Fi by itself |
 | 2.6 | Manual spike if 2.3/2.4 fail: A `sharee-cli radio wfd-host`, B `sharee-cli radio wfd-join <token> <file>` | Tells whether Windows can host/join the group on this hardware |
 
-## 3. Bluetooth transfer (last resort)
+## 3. Files never go over Bluetooth
 
 | # | Do this | Expect |
 |---|---------|--------|
-| 3.1 | Turn **Wi-Fi off** on both, Bluetooth on | Peers still appear (BLE) with a **BT** badge |
-| 3.2 | Send a small file or text | Works, slowly (≈100–250 KB/s). Windows may ask to pair the first time |
-| 3.3 | Radio-only check: B `sharee-cli radio bt-serve`, A `sharee-cli radio bt-send <B's BT address> <file>` | File arrives |
+| 3.1 | Turn **Wi-Fi off** on both, Bluetooth on | Peers may still appear (BLE), but sending says the device can't be reached over Wi-Fi — nothing is sent over Bluetooth |
+| 3.2 | Settings › Connectivity | No "Bluetooth transfers" switch and no "Bluetooth only" option |
 
 ## 4. Windows integration
 

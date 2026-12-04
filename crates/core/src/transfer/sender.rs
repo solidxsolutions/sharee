@@ -251,8 +251,10 @@ pub(crate) async fn run_send(
 /// Streams to start with when the user left "parallel streams" on Auto.
 fn initial_streams(link: LinkKind) -> usize {
     match link {
-        LinkKind::Lan | LinkKind::Loopback => 4,
-        LinkKind::WifiDirect => 3,
+        // Extra streams cost almost nothing and measured best on LAN links; growing
+        // one at a time was too easily fooled by throughput noise.
+        LinkKind::Lan | LinkKind::Loopback => MAX_STREAMS,
+        LinkKind::WifiDirect => 4,
         LinkKind::Bluetooth => 1,
     }
 }

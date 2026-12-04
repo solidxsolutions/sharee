@@ -5,10 +5,12 @@ entirely in Rust.
 
 * **Finds nearby PCs automatically.** It uses Wi-Fi/Ethernet (UDP multicast + broadcast)
   and Bluetooth LE beacons, so PCs see each other even with no shared network.
-* **Picks the fastest link** and uses every one available:
+* **Picks the fastest link** for the data, and only fast ones:
   1. **Same network** (Wi-Fi or Ethernet). This is the fastest.
   2. **Wi-Fi Direct "no-router mode"**: a direct Wi-Fi link set up through a Bluetooth invite.
-  3. **Bluetooth RFCOMM**: a slow last resort for text and small files.
+
+  Bluetooth is only used to find nearby PCs and to set up Wi-Fi Direct; files never
+  travel over Bluetooth.
 * **Fast.** Files are split into 4 MB chunks and sent over several parallel TLS streams.
   Disk reads run ahead of the network and writes go straight to their place in the file.
   The loopback benchmark (TLS + hashing + disk on both ends) measured **≈660 MB/s** on the
@@ -62,7 +64,7 @@ sharee-cli bench --size-mb 2048           # engine throughput on loopback (or: b
 sharee-cli bench <folder> --link-mbit 940 --rtt-ms 1   # through a simulated link
 sharee-cli gen <dir> --files 3000 --total-mb 9000      # make benchmark data
 sharee-cli netbench serve | netbench <ip> # raw TCP speed between two PCs (no encryption, no disk)
-sharee-cli radio status | ble-scan | ble-beacon | wfd-host | wfd-join <token> | bt-serve | bt-send <addr> <files>
+sharee-cli radio status | ble-scan | ble-beacon | wfd-host | wfd-join <token>
 ```
 
 Use `--config <folder>` to run a second instance on the same PC.
@@ -83,7 +85,7 @@ Use `--config <folder>` to run a second instance on the same PC.
    * Data streams (4 to start, growing to 8 while each new one raises throughput)
      pull ready chunks from that queue; header and data go out in one write.
    * Chunks are 1 MiB; small files travel back-to-back as single chunks.
-   * Compression is off except on Bluetooth (LZ4); TLS 1.3 AES-GCM always encrypts.
+   * No compression (it would only slow fast links); TLS 1.3 AES-GCM always encrypts.
 5. The receiver reads each stream continuously and hands chunks to 16 disk-writer
    jobs, which verify the hash, write positionally into `.sharee-part` files and
    rename each file into place (keep both / replace / skip) as soon as it is complete.
