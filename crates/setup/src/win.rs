@@ -248,8 +248,10 @@ fn uninstall(silent: bool, firewall: bool) -> Result<(), String> {
     let script = format!(
         "for /L %i in (1,1,15) do @(ping -n 2 127.0.0.1 >nul & if exist \"{d}\" rmdir /s /q \"{d}\")"
     );
+    // `raw_arg`: cmd.exe has its own quoting rules, so pass the line through untouched.
     let _ = Command::new("cmd")
-        .args(["/c", &script])
+        .arg("/c")
+        .raw_arg(&script)
         .creation_flags(CREATE_NO_WINDOW)
         .current_dir(std::env::temp_dir())
         .spawn();
