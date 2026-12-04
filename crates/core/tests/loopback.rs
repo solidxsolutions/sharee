@@ -87,6 +87,32 @@ async fn wait_finished(events: &mut UnboundedReceiver<EngineEvent>, id: Transfer
     .expect("transfer timed out")
 }
 
+/// Accepts every incoming request on `engine` and forwards each finished result. The
+/// engine reports a receive as finished only after its partial files and resume state
+/// are saved, so waiting for it is the safe point to resume or restart.
+fn accept_all(engine: Engine, mut events: UnboundedReceiver<EngineEvent>) -> UnboundedReceiver<TransferResult> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(ev) = events.recv().await {
+            match ev {
+                EngineEvent::Incoming(r) => engine.respond(r.transfer, Decision::accept()),
+                EngineEvent::Finished(r) => {
+                    let _ = tx.send(r);
+                }
+                _ => {}
+            }
+        }
+    });
+    rx
+}
+
+async fn next_finished(rx: &mut UnboundedReceiver<TransferResult>) -> TransferResult {
+    tokio::time::timeout(Duration::from_secs(120), rx.recv())
+        .await
+        .expect("receiver did not finish")
+        .expect("receiver stopped")
+}
+
 fn write_random(path: &Path, len: usize, seed: u64) {
     let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
     let mut v = Vec::with_capacity(len);
@@ -271,27 +297,11 @@ async fn pause_then_resume_sends_only_the_rest() {
 
     // Slow the sender down so we can pause mid-way.
     let mut a = node(|s| s.bandwidth_limit_mbs = 8).await;
-    let mut b = node(|_| {}).await;
+    let b = node(|_| {}).await;
     let route = route_to(&b);
-    let eb = b.engine.clone();
     let save = b.save.clone();
     let expect = b.engine.device_id();
-    let recv = tokio::spawn(async move {
-        let mut results = Vec::new();
-        while let Some(ev) = b.events.recv().await {
-            match ev {
-                EngineEvent::Incoming(r) => eb.respond(r.transfer, Decision::accept()),
-                EngineEvent::Finished(r) => {
-                    results.push(r);
-                    if results.len() == 2 {
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        results
-    });
+    let mut b_done = accept_all(b.engine.clone(), b.events);
 
     let id = a
         .engine
@@ -313,12 +323,14 @@ async fn pause_then_resume_sends_only_the_rest() {
     assert_eq!(r.message, "Paused");
     let first_moved = r.moved_bytes;
     assert!(first_moved > 0);
+    // The receiver has kept its partial file and resume state once it reports.
+    let rb = next_finished(&mut b_done).await;
+    assert_eq!((rb.state, rb.message.as_str()), (TransferState::Cancelled, "Paused"));
 
     // Resume at full speed.
     let mut s = a.engine.settings();
     s.bandwidth_limit_mbs = 0;
     a.engine.update_settings(s).unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
     let id2 = a
         .engine
         .send(SendRequest { route, expect: Some(expect), peer_name: "B".into(), paths: vec![big.clone()], text: None, invite: None })
@@ -330,8 +342,7 @@ async fn pause_then_resume_sends_only_the_rest() {
         "resume re-sent everything ({} bytes)",
         r2.moved_bytes
     );
-    let results = recv.await.unwrap();
-    assert_eq!(results[1].state, TransferState::Done);
+    assert_eq!(next_finished(&mut b_done).await.state, TransferState::Done);
     assert!(same(&big, &save.join("movie.bin")));
 }
 
@@ -388,16 +399,9 @@ async fn pause_restart_resume_folder() {
         e.update_settings(s).unwrap();
         (e, ev)
     };
-    let (b1, mut b1ev) = start_b().await;
+    let (b1, b1ev) = start_b().await;
     let route1 = Route::Tcp { addrs: vec![format!("127.0.0.1:{}", b1.port()).parse().unwrap()], link: LinkKind::Loopback };
-    let b1c = b1.clone();
-    let accept1 = tokio::spawn(async move {
-        while let Some(ev) = b1ev.recv().await {
-            if let EngineEvent::Incoming(r) = ev {
-                b1c.respond(r.transfer, Decision::accept());
-            }
-        }
-    });
+    let mut b1_done = accept_all(b1.clone(), b1ev);
     let id = a
         .engine
         .send(SendRequest { route: route1, expect: Some(b1.device_id()), peer_name: "B".into(), paths: vec![folder.clone()], text: None, invite: None })
@@ -414,14 +418,14 @@ async fn pause_restart_resume_folder() {
     }
     let r = wait_finished(&mut a.events, id).await;
     assert_eq!(r.state, TransferState::Cancelled);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Wait until the receiver has saved its journal and part files before "restarting".
+    assert_eq!(next_finished(&mut b1_done).await.state, TransferState::Cancelled);
     let saved_before_restart = files_under(&save.join("Album"))
         .into_iter()
         .filter(|p| !p.to_string_lossy().contains("sharee-part"))
         .count();
     assert!(saved_before_restart > 0, "no file was saved before the pause");
     b1.shutdown();
-    accept1.abort();
 
     // "Restart" the receiver: same identity and save folder, no in-memory state.
     let (b2, mut b2ev) = start_b().await;
@@ -651,18 +655,11 @@ async fn mixed_version_recovery_falls_back_to_resume() {
         write_random(&big, total, 11);
 
         let mut a = node_v(sender_v).await;
-        let mut b = node_v(receiver_v).await;
+        let b = node_v(receiver_v).await;
         let save = b.save.clone();
-        let eb = b.engine.clone();
         let bid = b.engine.device_id();
         let bport = b.engine.port();
-        tokio::spawn(async move {
-            while let Some(ev) = b.events.recv().await {
-                if let EngineEvent::Incoming(r) = ev {
-                    eb.respond(r.transfer, Decision::accept());
-                }
-            }
-        });
+        let mut b_done = accept_all(b.engine.clone(), b.events);
         let direct: std::net::SocketAddr = format!("127.0.0.1:{bport}").parse().unwrap();
         let proxy = flaky_proxy(direct, 1, 3 * 1024 * 1024).await;
         let send = |a: &Node, addr| {
@@ -682,11 +679,14 @@ async fn mixed_version_recovery_falls_back_to_resume() {
         assert_eq!(r.state, TransferState::Cancelled, "v{sender_v}->v{receiver_v}: {}", r.message);
         assert_eq!(r.message, "Paused", "v{sender_v}->v{receiver_v}");
 
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Retry only once the receiver has saved what it got and its resume state.
+        let rb = next_finished(&mut b_done).await;
+        assert_ne!(rb.state, TransferState::Done, "v{sender_v}->v{receiver_v}");
         let id = send(&a, direct);
         let r = wait_finished(&mut a.events, id).await;
         assert_eq!(r.state, TransferState::Done, "v{sender_v}->v{receiver_v}: {}", r.message);
         assert!((r.moved_bytes as usize) < total, "v{sender_v}->v{receiver_v}: resent everything");
+        assert_eq!(next_finished(&mut b_done).await.state, TransferState::Done);
         assert!(same(&big, &save.join("movie.bin")));
     }
 }

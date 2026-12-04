@@ -242,9 +242,11 @@ fn uninstall(silent: bool, firewall: bool) -> Result<(), String> {
         let _ = std::fs::remove_file(dir.join(f));
     }
     // This program may be running from the install folder: remove it once we exit.
+    // Windows keeps a just-exited program locked for a moment (and antivirus may be
+    // looking at it), so retry for up to ~15 s.
+    let d = dir.display();
     let script = format!(
-        "ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"",
-        dir.display()
+        "for /L %i in (1,1,15) do @(ping -n 2 127.0.0.1 >nul & if exist \"{d}\" rmdir /s /q \"{d}\")"
     );
     let _ = Command::new("cmd")
         .args(["/c", &script])
