@@ -4,7 +4,7 @@
 
 use anyhow::{bail, Result};
 use parking_lot::Mutex;
-use sharee_core::ble_payload::{wifi_direct_credentials, Beacon, FLAG_BT_TRANSFER, FLAG_RECEIVING, FLAG_WIFI_DIRECT};
+use sharee_core::ble_payload::{wifi_direct_credentials, Beacon, FLAG_RECEIVING, FLAG_WIFI_DIRECT};
 use sharee_core::discovery::primary_ipv4;
 use sharee_core::identity::DeviceId;
 use sharee_core::settings::{PreferredLink, ReceiveMode};
@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 
 use crate::ble::{BlePublisher, BleScanner};
 use crate::bt::{self, BtCaps};
-use crate::rfcomm::RfcommServer;
 use crate::wifi_direct::SoftAp;
 use crate::wlan::Wlan;
 
@@ -26,7 +25,6 @@ pub struct RadioStatus {
     pub wifi_direct_supported: bool,
     pub ble_advertising: bool,
     pub ble_scanning: bool,
-    pub rfcomm_channel: Option<u32>,
     pub hosting: Option<String>,
     pub joined: Option<String>,
 }
@@ -83,7 +81,6 @@ struct State {
     wfd_supported: bool,
     publisher: BlePublisher,
     scanner: Option<BleScanner>,
-    rfcomm: Option<RfcommServer>,
     softap: Option<SoftAp>,
     invite: Option<(Beacon, Instant)>,
     joined: Option<Joined>,
@@ -94,7 +91,6 @@ unsafe impl Send for State {}
 
 pub struct Radios {
     engine: Engine,
-    rt: tokio::runtime::Handle,
     state: Mutex<State>,
     on_event: RadioHandler,
     /// Mirrors `state.joined.is_some()` for the BLE callback thread (which must never
@@ -104,23 +100,17 @@ pub struct Radios {
 
 impl Radios {
     pub async fn start(engine: Engine, on_event: RadioHandler) -> Arc<Radios> {
-        let rt = tokio::runtime::Handle::current();
         let (caps, wfd) = tokio::task::spawn_blocking(|| (bt::query(), crate::wifi_direct::supported()))
             .await
             .unwrap_or_default();
-        if caps.classic {
-            engine.set_bt_addr(caps.address);
-        }
         let radios = Arc::new(Radios {
             engine,
-            rt,
             state: Mutex::new(State {
                 caps,
                 caps_at: Instant::now(),
                 wfd_supported: wfd,
                 publisher: BlePublisher::new(),
                 scanner: None,
-                rfcomm: None,
                 softap: None,
                 invite: None,
                 joined: None,
@@ -160,9 +150,6 @@ impl Radios {
         }
         if s.wifi_direct_enabled && st.wfd_supported {
             f |= FLAG_WIFI_DIRECT;
-        }
-        if s.bluetooth_transfer_enabled && st.rfcomm.is_some() {
-            f |= FLAG_BT_TRANSFER;
         }
         f
     }
@@ -228,18 +215,6 @@ impl Radios {
             st.scanner = None;
         }
 
-        // Bluetooth RFCOMM server.
-        if s.bluetooth_transfer_enabled && bt_ok && st.caps.classic && receiving {
-            if st.rfcomm.is_none() {
-                match RfcommServer::start(self.engine.clone(), self.rt.clone()) {
-                    Ok(srv) => st.rfcomm = Some(srv),
-                    Err(e) => tracing::debug!("RFCOMM: {e}"),
-                }
-            }
-        } else {
-            st.rfcomm = None;
-        }
-
         // Tear down direct links once idle.
         let idle = self.engine.active_count() == 0;
         if idle
@@ -264,7 +239,6 @@ impl Radios {
             wifi_direct_supported: st.wfd_supported,
             ble_advertising: advertising,
             ble_scanning: st.scanner.is_some(),
-            rfcomm_channel: st.rfcomm.as_ref().map(|r| r.channel()),
             hosting: st.softap.as_ref().map(|a| a.ssid.clone()),
             joined: st.joined.as_ref().map(|j| j.ssid.clone()),
         };

@@ -17,7 +17,6 @@ use tokio::time::timeout;
 
 use crate::engine::{Decision, End, EngineEvent, IncomingRequest, Inner, LinkKind, TransferState};
 use crate::identity::{verification_code, DeviceId, Fingerprint};
-use crate::metrics::{add_since, inc, METRICS as M};
 use crate::protocol::*;
 use crate::settings::{ConflictPolicy, ReceiveMode};
 use crate::stream::BoxStream;
@@ -79,7 +78,6 @@ impl RecvItem {
         if let Some(f) = &*slot {
             return Ok(f.clone());
         }
-        let t = Instant::now();
         let f = OpenOptions::new()
             .read(true)
             .write(true)
@@ -92,7 +90,6 @@ impl RecvItem {
             // whole file so it stays contiguous and a full disk fails early.
             f.set_len(self.offer.size)?;
         }
-        add_since(&M.recv_file_open_ns, t);
         let f = Arc::new(f);
         *slot = Some(f.clone());
         Ok(f)
@@ -102,12 +99,10 @@ impl RecvItem {
     fn close(&self) {
         let f = self.file.lock().take();
         if let Some(f) = f {
-            let t = Instant::now();
             if self.offer.mtime > 0 {
                 let _ = f.set_modified(UNIX_EPOCH + Duration::from_secs(self.offer.mtime));
             }
             drop(f);
-            add_since(&M.recv_file_close_ns, t);
         }
     }
 }
@@ -235,19 +230,14 @@ impl Incoming {
             bail!("chunk has the wrong size");
         }
         let len = h.len as usize;
-        let t = Instant::now();
         let mem = self
             .write_mem
             .clone()
             .acquire_many_owned(kib_permits(self.pool.class(len)).min(self.budget_kib))
             .await
             .map_err(|_| anyhow!("transfer stopped"))?;
-        add_since(&M.recv_wait_write_ns, t);
         let mut buf = self.pool.get(len);
-        let t = Instant::now();
         r.read_exact(&mut buf[..len]).await?;
-        add_since(&M.recv_net_read_ns, t);
-        inc(&M.recv_chunks, 1);
         if item.skip {
             bail!("received data for a skipped file");
         }
@@ -255,14 +245,12 @@ impl Incoming {
             self.pool.put(buf);
             return Ok(()); // duplicate (harmless)
         }
-        let t = Instant::now();
         let op = self
             .write_ops
             .clone()
             .acquire_owned()
             .await
             .map_err(|_| anyhow!("transfer stopped"))?;
-        add_since(&M.recv_wait_write_ns, t);
         if self.closed.load(Ordering::Acquire) {
             bail!("transfer stopped");
         }
@@ -290,17 +278,13 @@ impl Incoming {
         } else {
             data
         };
-        let t = Instant::now();
         if raw.len() != h.raw_len as usize || blake3::hash(raw).as_bytes() != &h.hash {
             bail!("chunk failed the integrity check");
         }
-        add_since(&M.recv_hash_ns, t);
         let file = item
             .open()
             .with_context(|| format!("creating {}", item.part.display()))?;
-        let t = Instant::now();
         fileio::write_all_at(&file, raw, h.index as u64 * self.chunk_size as u64).context("writing to disk")?;
-        add_since(&M.recv_disk_write_ns, t);
         drop(file);
         let (newly, complete) = {
             let mut b = item.bitmap.lock();
@@ -696,13 +680,7 @@ pub(crate) async fn handle_control(
         let peer_hex = peer_hex.clone();
         let policy = settings.conflict_policy;
         let journal = journal.clone();
-        tokio::task::spawn_blocking(move || {
-            let t = Instant::now();
-            let r = prepare(&root, &offer, &peer_hex, policy, &journal);
-            add_since(&M.recv_prepare_ns, t);
-            r
-        })
-        .await?
+        tokio::task::spawn_blocking(move || prepare(&root, &offer, &peer_hex, policy, &journal)).await?
     };
     let items = match prep {
         Ok(i) => i,
@@ -784,14 +762,7 @@ pub(crate) async fn handle_control(
         Ok(()) => {
             ctl.set_state(TransferState::Finishing);
             let inc2 = inc.clone();
-            match tokio::task::spawn_blocking(move || {
-                let t = Instant::now();
-                let r = inc2.finalize();
-                add_since(&M.recv_finalize_ns, t);
-                r
-            })
-            .await?
-            {
+            match tokio::task::spawn_blocking(move || inc2.finalize()).await? {
                 Ok(paths) => {
                     let _ = send_frame(&mut wr, &Frame::Complete { ok: true, message: String::new() }).await;
                     (End::Done, paths)
@@ -931,11 +902,9 @@ pub(crate) async fn handle_data(
     inc.active_streams.fetch_add(1, Ordering::AcqRel);
     let r: Result<()> = async {
         loop {
-            let t = Instant::now();
             tokio::select! {
                 f = read_frame(&mut stream) => match f? {
                     Frame::Chunk(h) => {
-                        add_since(&M.recv_net_read_ns, t);
                         inc.receive_chunk(h, &mut stream).await?
                     }
                     Frame::StreamDone | Frame::Cancel { .. } => break,

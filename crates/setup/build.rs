@@ -1,6 +1,6 @@
 //! Packs the release binaries into the installer. Build them first:
 //!   cargo build --release -p sharee -p sharee-cli
-//! (tools\package.ps1 does everything). Without them the installer still builds but
+//! (scriptsuild-installer.ps1 does everything). Without them the installer still builds but
 //! refuses to run, so `cargo build --workspace` keeps working.
 
 use std::path::PathBuf;

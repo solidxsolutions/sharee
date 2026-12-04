@@ -20,7 +20,6 @@ use tokio::time::timeout;
 
 use crate::engine::{Dialer, End, Inner, LinkKind, SendRequest, TransferState};
 use crate::identity::{DeviceId, Fingerprint};
-use crate::metrics::{add_since, inc, METRICS as M};
 use crate::protocol::*;
 use crate::settings::Compression;
 use crate::transfer::bitmap::Bitmap;
@@ -100,18 +99,14 @@ impl SendCtx {
         let len = chunk_len(src.offer.size, self.chunk_size, c.index) as usize;
         let offset = c.index as u64 * self.chunk_size as u64;
         let mut buf = self.pool.get(HDR_ROOM + len);
-        let t = Instant::now();
         let res = self
             .file_for(c.item)
             .and_then(|f| fileio::read_exact_at(&f, &mut buf[HDR_ROOM..HDR_ROOM + len], offset));
         self.release(c.item);
-        add_since(&M.send_disk_read_ns, t);
         res.with_context(|| format!("reading {}", src.abs.display()))?;
 
-        let t = Instant::now();
         let data = &buf[HDR_ROOM..HDR_ROOM + len];
         let hash = *blake3::hash(data).as_bytes();
-        add_since(&M.send_hash_ns, t);
         let mut header = ChunkHeader {
             item: c.item,
             index: c.index,
@@ -181,16 +176,11 @@ async fn read_ahead(ctx: Arc<SendCtx>, queue: Vec<ChunkRef>, tx: mpsc::Sender<Re
 /// Sends ready chunks on one stream until the read-ahead queue is drained.
 async fn pump<W: AsyncWrite + Unpin + ?Sized>(ctx: Arc<SendCtx>, w: &mut W) -> Result<()> {
     loop {
-        let t = Instant::now();
         let next = { ctx.ready.lock().await.recv().await };
-        add_since(&M.send_wait_disk_ns, t);
         let Some(r) = next else { break };
         let c = r?;
         ctx.inner.limiter.acquire(c.end - c.start).await;
-        let t = Instant::now();
         w.write_all(&c.buf[c.start..c.end]).await?;
-        add_since(&M.send_net_write_ns, t);
-        inc(&M.send_chunks, 1);
         ctx.ctl.add_progress(c.raw_len as u64);
         ctx.pool.put(c.buf);
     }

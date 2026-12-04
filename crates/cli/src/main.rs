@@ -1,5 +1,5 @@
-//! sharee-cli — the engine without a window. Handy for scripting, testing on a second
-//! PC, benchmarking, and checking the Bluetooth / Wi-Fi Direct radios.
+//! sharee-cli — the engine without a window: send and receive from a terminal (each
+//! transfer reports speed, CPU and memory) and check the Bluetooth / Wi-Fi Direct radios.
 
 use anyhow::{anyhow, bail, Result};
 use clap::{Parser, Subcommand};
@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-mod bench;
+mod stats;
 #[cfg(windows)]
 mod radios;
 
@@ -53,63 +53,6 @@ enum Cmd {
         paths: Vec<PathBuf>,
         #[arg(long)]
         text: Option<String>,
-    },
-    /// Measure engine throughput: two engines in this process send PATHS (or a
-    /// generated single file of --size-mb) over loopback or a simulated link.
-    Bench {
-        paths: Vec<PathBuf>,
-        #[arg(long, default_value_t = 2048)]
-        size_mb: u64,
-        /// Parallel streams (0 = auto).
-        #[arg(long, default_value_t = 0)]
-        streams: u8,
-        /// Chunk size in KiB (0 = settings default).
-        #[arg(long, default_value_t = 0)]
-        chunk_kb: u32,
-        /// Simulate a link of this many Mbit/s (0 = plain loopback).
-        #[arg(long, default_value_t = 0.0)]
-        link_mbit: f64,
-        /// Round-trip time of the simulated link, ms.
-        #[arg(long, default_value_t = 0.0)]
-        rtt_ms: f64,
-        #[arg(long, default_value_t = 1)]
-        runs: u32,
-        /// Name printed on RESULT lines.
-        #[arg(long, default_value = "bench")]
-        label: String,
-    },
-    /// Create benchmark data: FILES files of random data totalling TOTAL_MB.
-    Gen {
-        dir: PathBuf,
-        #[arg(long, default_value_t = 3000)]
-        files: u32,
-        #[arg(long, default_value_t = 9000)]
-        total_mb: u64,
-        #[arg(long, default_value_t = 4)]
-        min_kb: u64,
-        #[arg(long, default_value_t = 65536)]
-        max_kb: u64,
-    },
-    /// Copy PATHS with the OS file copy to measure the disk-only ceiling.
-    DiskCopy { paths: Vec<PathBuf> },
-    /// Raw TCP throughput (no encryption, no disk): `netbench serve` on one PC, then
-    /// `netbench <ip>` on the other. Without a target: in-process loopback / --link-mbit.
-    Netbench {
-        target: Option<String>,
-        #[arg(long, default_value_t = 47805)]
-        bench_port: u16,
-        /// Streams (0 = try 1, 2, 4 and 8).
-        #[arg(long, default_value_t = 0)]
-        streams: usize,
-        #[arg(long, default_value_t = 8.0)]
-        secs: f64,
-        #[arg(long, default_value_t = 0.0)]
-        link_mbit: f64,
-        #[arg(long, default_value_t = 0.0)]
-        rtt_ms: f64,
-        /// Leave socket buffers to Windows auto-tuning instead of 4 MiB.
-        #[arg(long)]
-        os_buffers: bool,
     },
     /// Windows radio diagnostics (Bluetooth LE, Wi-Fi Direct, Bluetooth RFCOMM).
     #[cfg(windows)]
@@ -162,14 +105,6 @@ async fn main() -> Result<()> {
             print_peers(&e.peers());
         }
         Cmd::Send { target, paths, text } => send(&cli.config, cli.port, target, paths, text).await?,
-        Cmd::Bench { paths, size_mb, streams, chunk_kb, link_mbit, rtt_ms, runs, label } => {
-            bench::bench(bench::BenchOpts { paths, size_mb, streams, chunk_kb, link_mbit, rtt_ms, runs, label }).await?
-        }
-        Cmd::Gen { dir, files, total_mb, min_kb, max_kb } => bench::gen(&dir, files, total_mb, min_kb, max_kb)?,
-        Cmd::DiskCopy { paths } => bench::disk_copy(&paths)?,
-        Cmd::Netbench { target, bench_port, streams, secs, link_mbit, rtt_ms, os_buffers } => {
-            bench::netbench(target, bench_port, streams, secs, link_mbit, rtt_ms, os_buffers).await?
-        }
         #[cfg(windows)]
         Cmd::Radio(cmd) => radios::run(cmd, &cli.config, cli.port).await?,
     }
@@ -226,7 +161,7 @@ async fn serve(config: &Option<PathBuf>, port: Option<u16>, accept_all: bool, sa
     #[cfg(windows)]
     let _radios = radios::start_background(&e).await;
     println!("Press Ctrl+C to stop.");
-    let mut started: std::collections::HashMap<TransferId, (bench::ProcStats, bench::MemSampler)> = Default::default();
+    let mut started: std::collections::HashMap<TransferId, (stats::ProcStats, stats::MemSampler)> = Default::default();
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
@@ -261,7 +196,7 @@ async fn serve(config: &Option<PathBuf>, port: Option<u16>, accept_all: bool, sa
                     EngineEvent::TextReceived { from, text } => println!("Text from {from}: {text}"),
                     EngineEvent::Started(i) => {
                         println!("{} {} — {}", if i.incoming { "⇣" } else { "⇡" }, i.title, i.peer_name);
-                        started.insert(i.id, (bench::proc_stats(), bench::MemSampler::start()));
+                        started.insert(i.id, (stats::proc_stats(), stats::MemSampler::start()));
                     }
                     EngineEvent::Progress(p) => {
                         let pct = if p.total > 0 { p.done as f64 * 100.0 / p.total as f64 } else { 0.0 };
@@ -312,8 +247,8 @@ async fn resolve_target(e: &Engine, target: &str) -> Result<(Route, Option<Devic
 
 pub async fn run_send(e: &Engine, rx: &mut tokio::sync::mpsc::UnboundedReceiver<EngineEvent>, req: SendRequest) -> Result<()> {
     let id = e.send(req)?;
-    let p0 = bench::proc_stats();
-    let mem = bench::MemSampler::start();
+    let p0 = stats::proc_stats();
+    let mem = stats::MemSampler::start();
     let mut code_shown = false;
     while let Some(ev) = rx.recv().await {
         match ev {
@@ -359,14 +294,14 @@ async fn send(config: &Option<PathBuf>, port: Option<u16>, target: String, paths
 }
 
 /// CPU and memory used by this process during one transfer.
-fn print_proc_stats(p0: bench::ProcStats, mem: bench::MemSampler, secs: f64) {
-    let cpu = bench::proc_stats().cpu_secs - p0.cpu_secs;
+fn print_proc_stats(p0: stats::ProcStats, mem: stats::MemSampler, secs: f64) {
+    let cpu = stats::proc_stats().cpu_secs - p0.cpu_secs;
     let (ws, private) = mem.finish();
     println!(
         "  CPU {:.1}s ({:.0}% of one core, {:.1}% of this PC) · peak memory {} (private {})",
         cpu,
         cpu / secs.max(0.001) * 100.0,
-        cpu / secs.max(0.001) / bench::cpus() * 100.0,
+        cpu / secs.max(0.001) / stats::cpus() * 100.0,
         format_bytes(ws),
         format_bytes(private)
     );

@@ -107,7 +107,7 @@ pub struct Settings {
     /// 0 = automatic (depends on link).
     pub parallel_streams: u8,
     pub chunk_size_mib: u32,
-    /// Exact chunk size in KiB for benchmarking (0 = use `chunk_size_mib`). Not in the UI.
+    /// Exact chunk size in KiB, used by tests (0 = use `chunk_size_mib`). Not in the UI.
     pub chunk_size_kib: u32,
     pub compression: Compression,
     /// MB/s, 0 = unlimited.

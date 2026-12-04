@@ -2,7 +2,7 @@
   Builds an optimised release and puts ONE file in .\dist:
     Sharee-Setup-<version>.exe  (contains sharee.exe and sharee-cli.exe, compressed)
 
-    powershell -ExecutionPolicy Bypass -File tools\package.ps1
+    powershell -ExecutionPolicy Bypass -File scriptsuild-installer.ps1
 
   Run the setup file on any Windows 10/11 PC: it installs for the current user,
   adds a Start menu shortcut, firewall rules and an entry in Settings > Apps

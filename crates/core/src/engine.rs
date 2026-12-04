@@ -786,15 +786,6 @@ impl Engine {
             .map(|a| (a.sources.clone(), a.peer_id))
     }
 
-    /// Hands the engine a connection accepted by another transport (e.g. Bluetooth).
-    pub fn accept_external(&self, stream: BoxStream, link: LinkKind) {
-        let inner = self.inner.clone();
-        tokio::spawn(async move {
-            if let Err(e) = handle_conn(inner, stream, link).await {
-                tracing::debug!("external connection: {e:#}");
-            }
-        });
-    }
 
     /// Replaces this device's identity. Takes effect after restart.
     pub fn regenerate_identity(&self) -> Result<()> {

@@ -41,15 +41,17 @@ fn shortcut_path() -> PathBuf {
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
     let silent = args.iter().any(|a| a == "/s" || a == "--silent");
+    // For scripted installs/tests: leave the firewall alone (no admin prompt).
+    let firewall = !args.iter().any(|a| a == "--no-firewall");
     let me = std::env::current_exe().unwrap_or_default();
     let named_uninstall = me
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase().starts_with("uninstall"))
         .unwrap_or(false);
     let result = if named_uninstall || args.iter().any(|a| a == "--uninstall" || a == "/u") {
-        uninstall(silent)
+        uninstall(silent, firewall)
     } else {
-        install(silent, &me)
+        install(silent, firewall, &me)
     };
     if let Err(e) = result {
         if !silent {
@@ -137,9 +139,9 @@ fn create_shortcut(target: &Path, lnk: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn install(silent: bool, me: &Path) -> Result<(), String> {
+fn install(silent: bool, firewall: bool, me: &Path) -> Result<(), String> {
     if APP_EXE.is_empty() {
-        return Err("This installer was built without the Sharee program inside. Build it with tools\\package.ps1.".into());
+        return Err("This installer was built without the Sharee program inside. Build it with scripts\\build-installer.ps1.".into());
     }
     let dir = install_dir();
     let upgrading = dir.join("sharee.exe").exists();
@@ -198,7 +200,7 @@ fn install(silent: bool, me: &Path) -> Result<(), String> {
     let _ = k.set_value("NoModify", &1u32);
     let _ = k.set_value("NoRepair", &1u32);
 
-    let firewall_ok = run_elevated(&firewall_commands(&dir));
+    let firewall_ok = firewall && run_elevated(&firewall_commands(&dir));
 
     let _ = Command::new(&app).current_dir(&dir).spawn();
     if !silent {
@@ -211,7 +213,7 @@ fn install(silent: bool, me: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn uninstall(silent: bool) -> Result<(), String> {
+fn uninstall(silent: bool, firewall: bool) -> Result<(), String> {
     let dir = install_dir();
     if !silent
         && message(
@@ -226,7 +228,9 @@ fn uninstall(silent: bool) -> Result<(), String> {
     for exe in ["sharee.exe", "sharee-cli.exe"] {
         cmds.push(format!(r#"netsh advfirewall firewall delete rule name=all program="{}""#, dir.join(exe).display()));
     }
-    run_elevated(&cmds);
+    if firewall {
+        run_elevated(&cmds);
+    }
 
     sharee_platform_win::shell::unregister_context_menu();
     let _ = sharee_platform_win::autostart::set(false);

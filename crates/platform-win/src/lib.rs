@@ -3,7 +3,6 @@
 //! * [`ble`] — Bluetooth LE presence/invite beacons and scanning (WinRT).
 //! * [`wifi_direct`] + [`wlan`] — "no-router mode": a Wi-Fi Direct legacy group that the
 //!   other PC joins as an ordinary Wi-Fi network.
-//! * [`rfcomm`] — Bluetooth Classic sockets (Winsock `AF_BTH`) as a slow fallback.
 //! * [`radios`] — ties them to the engine and picks the best link for a peer.
 //! * [`toast`], [`autostart`], [`shell`], [`firewall`] — desktop integration.
 #![cfg(windows)]
@@ -13,7 +12,6 @@ pub mod ble;
 pub mod bt;
 pub mod firewall;
 pub mod radios;
-pub mod rfcomm;
 pub mod shell;
 pub mod toast;
 pub mod wifi_direct;
