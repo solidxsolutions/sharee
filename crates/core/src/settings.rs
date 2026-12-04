@@ -79,6 +79,8 @@ pub struct Settings {
     // General
     pub device_name: String,
     pub launch_at_startup: bool,
+    /// Explorer right-click "Send with Sharee".
+    pub explorer_menu: bool,
     pub start_minimized: bool,
     pub close_to_tray: bool,
     pub theme: Theme,
@@ -130,6 +132,7 @@ impl Default for Settings {
         Self {
             device_name: default_device_name(),
             launch_at_startup: true,
+            explorer_menu: true,
             start_minimized: false,
             close_to_tray: true,
             theme: Theme::System,

@@ -1112,7 +1112,7 @@ impl App {
     pub fn push_settings(&self) {
         let s = self.engine.settings();
         let autostart = win::autostart::is_enabled();
-        let ctx = win::shell::context_menu_registered();
+        let ctx = s.explorer_menu;
         self.ui(move |ui| {
             let a = ui.global::<AppState>();
             a.set_s_device_name(s.device_name.clone().into());
@@ -1210,8 +1210,9 @@ impl App {
         s.theme = match a.get_s_theme() { 1 => ThemeSetting::Light, 2 => ThemeSetting::Dark, _ => ThemeSetting::System };
         s.history_days = HISTORY_DAYS[a.get_s_history_days().clamp(0, 4) as usize];
         s.log_level = LOG_LEVELS[a.get_s_log_level().clamp(0, 3) as usize].to_string();
-        let ctx_menu = a.get_s_context_menu();
-        if s == old && ctx_menu == win::shell::context_menu_registered() {
+        s.explorer_menu = a.get_s_context_menu();
+        let ctx_menu = s.explorer_menu;
+        if s == old {
             return;
         }
         if let Err(e) = self.engine.update_settings(s.clone()) {

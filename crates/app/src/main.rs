@@ -103,7 +103,6 @@ fn run() -> Result<()> {
     };
 
     let paths = AppPaths::new(AppPaths::default_root())?;
-    let first_run = !paths.settings().exists();
     let level = Settings::load(&paths.settings()).log_level;
     let _log_guard = init_logging(&paths, &level);
     tracing::info!("Sharee {} starting", env!("CARGO_PKG_VERSION"));
@@ -111,10 +110,15 @@ fn run() -> Result<()> {
 
     let (engine, events) = rt.block_on(Engine::start(paths, StartOptions::default()))?;
     let settings = engine.settings();
-    if first_run {
+    // Apply the Explorer menu and start-at-sign-in settings on every start, pointing at
+    // this copy of sharee.exe: an install, update or move (or an uninstall of another
+    // copy) never leaves them missing or stale.
+    if settings.explorer_menu {
         let _ = win::shell::register_context_menu();
-        let _ = win::autostart::set(settings.launch_at_startup);
+    } else {
+        win::shell::unregister_context_menu();
     }
+    let _ = win::autostart::set(settings.launch_at_startup);
 
     let ui = AppWindow::new()?;
     let app = App::new(&ui, engine.clone(), rt.handle().clone());
