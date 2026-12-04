@@ -497,3 +497,76 @@ async fn small_chunks_and_receiver_cancel() {
     assert_ne!(r.state, TransferState::Done);
     assert!(files_under(&csave).is_empty(), "left behind: {:?}", files_under(&csave));
 }
+
+/// Forwards connections to `target`; the `kill_nth` connection (0-based) is cut after
+/// `after` bytes from the sender.
+async fn flaky_proxy(target: std::net::SocketAddr, kill_nth: usize, after: usize) -> std::net::SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut n = 0;
+        while let Ok((c, _)) = l.accept().await {
+            let kill = n == kill_nth;
+            n += 1;
+            tokio::spawn(async move {
+                let Ok(s) = tokio::net::TcpStream::connect(target).await else { return };
+                let (mut cr, mut cw) = c.into_split();
+                let (mut sr, mut sw) = s.into_split();
+                let up = async {
+                    let mut buf = vec![0u8; 64 * 1024];
+                    let mut sent = 0;
+                    loop {
+                        let k = match cr.read(&mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(k) => k,
+                        };
+                        if kill && sent + k > after {
+                            break; // drop the connection mid-stream
+                        }
+                        sent += k;
+                        if sw.write_all(&buf[..k]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                let down = async {
+                    let _ = tokio::io::copy(&mut sr, &mut cw).await;
+                };
+                tokio::select! { _ = up => {}, _ = down => {} }
+            });
+        }
+    });
+    addr
+}
+
+/// A data stream that breaks mid-transfer does not fail the transfer: the other
+/// streams continue and the receiver asks for the lost pieces again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn survives_a_broken_stream() {
+    let src = tempfile::tempdir().unwrap();
+    let big = src.path().join("video.bin");
+    write_random(&big, 40 * 1024 * 1024 + 77, 9);
+
+    let mut a = node(|_| {}).await;
+    let b = node(|_| {}).await;
+    let target = format!("127.0.0.1:{}", b.engine.port()).parse().unwrap();
+    // Connection 0 is the control connection; cut the first data stream after 3 MB.
+    let proxy = flaky_proxy(target, 1, 3 * 1024 * 1024).await;
+    let expect = b.engine.device_id();
+    let (_eb, save, recv, _d) = auto_answer(b, true);
+    let id = a
+        .engine
+        .send(SendRequest {
+            route: Route::Tcp { addrs: vec![proxy], link: LinkKind::Loopback },
+            expect: Some(expect),
+            peer_name: "B".into(),
+            paths: vec![big.clone()],
+            text: None,
+        })
+        .unwrap();
+    let r = wait_finished(&mut a.events, id).await;
+    assert_eq!(r.state, TransferState::Done, "{}", r.message);
+    assert_eq!(recv.await.unwrap()[0].state, TransferState::Done);
+    assert!(same(&big, &save.join("video.bin")));
+}

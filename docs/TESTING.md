@@ -44,6 +44,8 @@ Sharee app on B first (it holds the port), then:
 | S.1 | `sharee-cli serve --accept-all` | `sharee-cli send <B-id> <one large file>` | Close to the network's real speed (Wi-Fi delivers well below its quoted link rate) |
 | S.2 | same | `sharee-cli send <B-id> <folder with thousands of files>` | Similar MB/s for files of a few MB; tiny files are limited by Windows file creation (~1,000–2,500 files/s) |
 | S.3 | same, both PCs on Ethernet **and** Wi-Fi | `sharee-cli info` on A, then S.1 | The transfer uses the wired path (check the speed) |
+| S.4 | same | Start a large send, then unplug/replug B's network cable for a few seconds (or toggle Wi-Fi) | Speed dips, the transfer continues or resumes; a single dropped stream never fails it |
+| S.5 | Both PCs on the same Wi-Fi (no cable), Sharee app open | Send ≥ 1 GB from A | A says "Both PCs are on Wi-Fi — using a faster direct link"; compare MB/s with a send under 1 GB (stays on Wi-Fi) |
 
 ## 2. No shared network — Bluetooth discovery + Wi-Fi Direct
 
@@ -51,8 +53,8 @@ Sharee app on B first (it holds the port), then:
 |---|---------|--------|
 | 2.1 | Put the PCs on *different* Wi-Fi networks (or B on none, Wi-Fi still on) | B still shows on A with a **Direct** or **Nearby** badge and a signal meter (BLE) |
 | 2.2 | Radio-only check: on B `sharee-cli radio ble-beacon`, on A `sharee-cli radio ble-scan` | A lists B's ID, name and RSSI |
-| 2.3 | On A click B → pick a file | A shows "Setting up a direct Wi-Fi link…"; B shows "<A> wants to connect" |
-| 2.4 | Click **Connect** on B | B joins `DIRECT-SH-…`, the normal Accept dialog follows, the transfer runs |
+| 2.3 | On A click B → pick a file | A shows "Setting up a direct Wi-Fi link…"; B shows "<A> wants to send you files" |
+| 2.4 | Click **Accept** on B | B joins `DIRECT-SH-…` and the transfer starts — no second prompt |
 | 2.5 | Wait ~1 min after it finishes | B reconnects to its normal Wi-Fi by itself |
 | 2.6 | Manual spike if 2.3/2.4 fail: A `sharee-cli radio wfd-host`, B `sharee-cli radio wfd-join <token> <file>` | Tells whether Windows can host/join the group on this hardware |
 

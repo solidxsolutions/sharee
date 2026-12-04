@@ -95,6 +95,15 @@ These were already fine and stayed as they were:
 * **More streams.** 8 TLS streams on LAN from the start, and 4 on Wi-Fi Direct growing
   to 8 while throughput rises. A gradual ramp-up on LAN was tried and dropped: noisy
   throughput stopped it early (72–97 MB/s versus 117 MB/s with 8 streams).
+* **Fewer connections for small sends.** Up to 4 MB goes over the control connection;
+  larger transfers open about one stream per 8 MB, up to 8.
+* **Resilience.** A broken data stream is replaced while the others continue; the
+  receiver then asks for exactly the pieces it lost (`Need`), up to 3 rounds. Before,
+  one failed stream failed the whole transfer.
+* **Speed-aware Wi-Fi Direct.** For 1 GB or more between two PCs that are both on
+  Wi-Fi, the direct link is tried first (one radio hop instead of two). Each PC now
+  announces whether each interface is wired or Wi-Fi. The receiver answers one prompt
+  instead of two.
 * **1 MB chunks** (was 4 MB): just as fast, half the memory (see the sweep below).
 * **Fastest interface.**
   * Each PC announces the link speed of each interface. Older builds still understand

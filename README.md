@@ -11,7 +11,10 @@ entirely in Rust. No internet, no account, no cloud.
   1. **Same network** (Ethernet or Wi-Fi). When a PC is reachable on several networks,
      the fastest path is chosen (wired beats Wi-Fi's quoted rate).
   2. **Wi-Fi Direct "no-router mode"**: a direct Wi-Fi link, set up through a Bluetooth
-     invite, when the PCs share no network.
+     invite, when the PCs share no network. It is also tried first for transfers of
+     1 GB or more when both PCs are on Wi-Fi (traffic through an access point crosses
+     the air twice), with the shared network as fallback. The receiver answers a single
+     prompt: accepting the direct link also accepts the files.
 
   Bluetooth only finds devices and sends the Wi-Fi Direct invite. **Files never travel
   over Bluetooth.**
@@ -25,8 +28,9 @@ entirely in Rust. No internet, no account, no cloud.
   * Every chunk is verified with BLAKE3.
   * A 6-digit code lets you confirm who you're talking to.
   * File paths are sanitised, so nothing is written outside the save folder.
-* **Resumable.** Pause, a dropped connection or even an app restart keeps what arrived;
-  sending again continues where it stopped.
+* **Resilient.** If one of the parallel connections drops, the others carry on and the
+  lost pieces are sent again automatically. Pause, a lost link or even an app restart
+  keeps what arrived; sending again continues where it stopped.
 * **A complete Windows app.**
   * Fluent-style UI (light/dark) with Nearby, Transfers, History and Settings pages.
   * Tray icon, and Windows notifications with Accept/Decline buttons.
@@ -115,16 +119,20 @@ Use `--config <folder>` to run a second instance on the same PC.
    * A read-ahead stage opens and reads up to 32 files/chunks at once. Opening a file
      on Windows waits for the antivirus scan, so many must be in flight. Memory is
      capped (32–96 MB), and each 1 MiB chunk is hashed with BLAKE3.
-   * 8 TLS streams (4 on Wi-Fi Direct, growing while it helps) pull ready chunks; the
-     header and data of a chunk go out in one write. Small files are single chunks
-     sent back to back.
+   * Transfers up to 4 MB go over the control connection (no extra handshakes).
+     Larger ones open about one TLS stream per 8 MB, up to 8 (Wi-Fi Direct starts at 4
+     and grows while that helps). Streams pull ready chunks; a chunk's header and data
+     go out in one write. Small files are single chunks sent back to back.
+   * A broken stream is replaced and the others keep going.
    * No compression; TLS 1.3 AES-GCM always encrypts.
 5. **Receive.** Each stream reads continuously and hands chunks to 16 disk-writer jobs.
    They verify the hash, write into `.sharee-part` files and rename each file into
    place (keep both / replace / skip) as soon as it is complete. When the disk falls
    behind, the streams stop reading and TCP slows the sender down.
 6. **Finish.** `AllSent` → the receiver confirms every chunk arrived and replies
-   `Complete`.
+   `Complete`. If pieces were lost with a broken stream, it replies `Need` with
+   exactly what is missing, the sender sends those and says `AllSent` again (up to
+   3 rounds).
 
 ## Documentation
 
