@@ -6,6 +6,7 @@
 //!   self-signed certificate ([`identity`]), split into parallel streams and
 //!   per-chunk BLAKE3-verified ([`transfer`]).
 
+pub mod approvals;
 pub mod ble_payload;
 pub mod discovery;
 pub mod engine;

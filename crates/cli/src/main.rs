@@ -69,7 +69,7 @@ fn init_logs() {
 pub async fn start(cli_config: &Option<PathBuf>, port: Option<u16>, discovery: bool) -> Result<(Engine, tokio::sync::mpsc::UnboundedReceiver<EngineEvent>)> {
     let root = cli_config.clone().unwrap_or_else(AppPaths::default_root);
     let paths = AppPaths::new(root)?;
-    Engine::start(paths, StartOptions { port, discovery }).await
+    Engine::start(paths, StartOptions { port, discovery, ..Default::default() }).await
 }
 
 #[tokio::main]
@@ -290,7 +290,7 @@ pub async fn run_send(e: &Engine, rx: &mut tokio::sync::mpsc::UnboundedReceiver<
 async fn send(config: &Option<PathBuf>, port: Option<u16>, target: String, paths: Vec<PathBuf>, text: Option<String>) -> Result<()> {
     let (e, mut rx) = start(config, port, true).await?;
     let (route, expect, name) = resolve_target(&e, &target).await?;
-    run_send(&e, &mut rx, SendRequest { route, expect, peer_name: name, paths, text }).await
+    run_send(&e, &mut rx, SendRequest { route, expect, peer_name: name, paths, text, invite: None }).await
 }
 
 /// CPU and memory used by this process during one transfer.

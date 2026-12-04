@@ -193,6 +193,8 @@ pub struct SendRequest {
     pub peer_name: String,
     pub paths: Vec<PathBuf>,
     pub text: Option<String>,
+    /// Wi-Fi Direct invite this transfer follows (see [`Engine::pre_approve`]).
+    pub invite: Option<[u8; 6]>,
 }
 
 #[derive(Clone, Debug)]
@@ -285,11 +287,14 @@ pub struct StartOptions {
     pub port: Option<u16>,
     /// Run LAN discovery.
     pub discovery: bool,
+    /// Speak an older protocol version (tests of mixed-version peers).
+    #[doc(hidden)]
+    pub protocol_version: Option<u16>,
 }
 
 impl Default for StartOptions {
     fn default() -> Self {
-        Self { port: None, discovery: true }
+        Self { port: None, discovery: true, protocol_version: None }
     }
 }
 
@@ -321,8 +326,10 @@ pub(crate) struct Inner {
     pub pending: Mutex<HashMap<TransferId, oneshot::Sender<Decision>>>,
     pub incoming: Mutex<HashMap<TransferId, Arc<Incoming>>>,
     resume_tokens: Mutex<Vec<ResumeToken>>,
-    /// Devices the user already agreed to receive from (Wi-Fi Direct invite), with time.
-    pre_approved: Mutex<Vec<(DeviceId, Instant)>>,
+    /// Offers the user already agreed to (accepted Wi-Fi Direct invites).
+    pub(crate) approvals: crate::approvals::Approvals,
+    /// Protocol version this engine speaks (lower only to test older peers).
+    pub(crate) protocol_version: u16,
     pub bt_addr: Mutex<Option<u64>>,
     pub shutdown: CancellationToken,
     pub disc_nudge: Notify,
@@ -335,7 +342,7 @@ impl Inner {
 
     pub fn hello(&self, role: Role) -> Hello {
         Hello {
-            version: PROTOCOL_VERSION,
+            version: self.protocol_version,
             device_id: self.identity.device_id,
             name: self.settings.read().device_name.clone(),
             role,
@@ -483,28 +490,12 @@ impl Inner {
         Some(v.remove(i).root)
     }
 
-    /// Consumes a pre-approval for `id` given in the last few minutes.
-    pub(crate) fn take_pre_approval(&self, id: &DeviceId) -> bool {
-        let mut v = self.pre_approved.lock();
-        v.retain(|(_, t)| t.elapsed() < PRE_APPROVAL_TTL);
-        match v.iter().position(|(d, _)| d == id) {
-            Some(i) => {
-                v.remove(i);
-                true
-            }
-            None => false,
-        }
-    }
-
     pub(crate) fn add_resume_token(&self, fp: Fingerprint, sig: [u8; 32], root: PathBuf) {
         let mut v = self.resume_tokens.lock();
         v.retain(|t| !(t.fp == fp && t.sig == sig));
         v.push(ResumeToken { fp, sig, root, at: Instant::now() });
     }
 }
-
-/// How long accepting a Wi-Fi Direct invite also accepts that device's files.
-const PRE_APPROVAL_TTL: Duration = Duration::from_secs(180);
 
 async fn bind_listener(port: u16) -> io::Result<TcpListener> {
     use socket2::{Domain, Protocol, Socket, Type};
@@ -615,7 +606,8 @@ impl Engine {
             pending: Mutex::new(HashMap::new()),
             incoming: Mutex::new(HashMap::new()),
             resume_tokens: Mutex::new(Vec::new()),
-            pre_approved: Mutex::new(Vec::new()),
+            approvals: Default::default(),
+            protocol_version: opts.protocol_version.unwrap_or(PROTOCOL_VERSION).min(PROTOCOL_VERSION),
             bt_addr: Mutex::new(None),
             shutdown: CancellationToken::new(),
             disc_nudge: Notify::new(),
@@ -701,13 +693,17 @@ impl Engine {
         *self.inner.bt_addr.lock()
     }
 
-    /// Accept the next offer from `id` without asking (within 3 minutes). Used when the
-    /// user accepted a Wi-Fi Direct invite, which already asked "receive files from X?".
-    /// The offer must come from the certificate behind that device ID.
-    pub fn pre_approve(&self, id: DeviceId) {
-        let mut v = self.inner.pre_approved.lock();
-        v.retain(|(d, _)| *d != id);
-        v.push((id, Instant::now()));
+    /// Accept, without asking, the offer that `id` sends for Wi-Fi Direct invite
+    /// `token` (within 3 minutes, once). Used when the user accepted that invite, which
+    /// already asked "receive files from X?". The offer must come from the certificate
+    /// behind that device ID and name the same invite.
+    pub fn pre_approve(&self, id: DeviceId, token: [u8; 6]) {
+        self.inner.approvals.add(id, token);
+    }
+
+    /// Withdraws a [`pre_approve`](Self::pre_approve) (joining the direct link failed).
+    pub fn revoke_approval(&self, id: DeviceId, token: [u8; 6]) {
+        self.inner.approvals.revoke(id, token);
     }
 
     pub fn trusted(&self) -> Vec<TrustedDevice> {

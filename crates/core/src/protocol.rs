@@ -7,7 +7,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::identity::DeviceId;
 
-pub const PROTOCOL_VERSION: u16 = 1;
+/// 2 added `Need` (resend lost pieces), `InviteRef` and data-stream keep-alive pings.
+/// Both are only used when both sides say 2 or later in `Hello`.
+pub const PROTOCOL_VERSION: u16 = 2;
+/// First version that understands `Need` and `InviteRef`.
+pub const V_RECOVERY: u16 = 2;
 /// Control frames can be large (an offer of 100k files), but bounded.
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 
@@ -98,6 +102,9 @@ pub enum Frame {
     /// Receiver → sender after `AllSent`: pieces still missing (a data stream broke).
     /// Items not listed are complete. The sender resends and says `AllSent` again.
     Need(Vec<ItemHave>),
+    /// Sender → receiver, before `Offer`: the Wi-Fi Direct invite this offer belongs to,
+    /// so an "accept" given for that invite applies to this offer only.
+    InviteRef([u8; 6]),
 }
 
 fn invalid<E: std::fmt::Display>(e: E) -> io::Error {
@@ -123,6 +130,56 @@ pub async fn send_frame<W: AsyncWrite + Unpin + ?Sized>(w: &mut W, f: &Frame) ->
     w.flush().await
 }
 
+/// Like `read_exact`, but gives up as soon as `cancel` fires, or after `idle` passes
+/// with no bytes arriving (the timer restarts with every read). Cancel-safe per read.
+pub async fn read_exact_watch<R: AsyncRead + Unpin + ?Sized>(
+    r: &mut R,
+    buf: &mut [u8],
+    cancel: &tokio_util::sync::CancellationToken,
+    idle: std::time::Duration,
+) -> io::Result<()> {
+    let mut pos = 0;
+    while pos < buf.len() {
+        let n = tokio::select! {
+            n = r.read(&mut buf[pos..]) => n?,
+            _ = cancel.cancelled() => {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "transfer stopped"));
+            }
+            _ = tokio::time::sleep(idle) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("no data for {} s", idle.as_secs()),
+                ));
+            }
+        };
+        if n == 0 {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "connection closed"));
+        }
+        pos += n;
+    }
+    Ok(())
+}
+
+/// [`read_frame`] with cancellation and an inactivity timeout (see [`read_exact_watch`]).
+pub async fn read_frame_watch<R: AsyncRead + Unpin + ?Sized>(
+    r: &mut R,
+    cancel: &tokio_util::sync::CancellationToken,
+    idle: std::time::Duration,
+) -> io::Result<Frame> {
+    let mut len = [0u8; 4];
+    read_exact_watch(r, &mut len, cancel, idle).await?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len > MAX_FRAME {
+        return Err(invalid(format!("frame too large ({len} bytes)")));
+    }
+    let mut buf = vec![0u8; len];
+    read_exact_watch(r, &mut buf, cancel, idle).await?;
+    postcard::from_bytes(&buf).map_err(invalid)
+}
+
+/// Reads one whole frame. Not cancel-safe: dropping it mid-frame loses the bytes read
+/// so far, so never race it in `select!` against something that can win — give the
+/// stream to a dedicated reader task instead.
 pub async fn read_frame<R: AsyncRead + Unpin + ?Sized>(r: &mut R) -> io::Result<Frame> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len).await?;
@@ -187,5 +244,51 @@ mod tests {
         buf.extend_from_slice(&(u32::MAX).to_le_bytes());
         let mut r = &buf[..];
         assert!(read_frame(&mut r).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+    use tokio::io::AsyncWriteExt;
+    use tokio_util::sync::CancellationToken;
+
+    #[tokio::test]
+    async fn cancel_interrupts_a_stalled_payload() {
+        let (mut a, mut b) = tokio::io::duplex(1024);
+        a.write_all(&[1u8; 100]).await.unwrap(); // half of what the reader wants, then silence
+        let cancel = CancellationToken::new();
+        let c2 = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            c2.cancel();
+        });
+        let t = Instant::now();
+        let mut buf = [0u8; 200];
+        let e = read_exact_watch(&mut b, &mut buf, &cancel, Duration::from_secs(60)).await.unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Interrupted);
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        drop(a);
+    }
+
+    #[tokio::test]
+    async fn idle_timeout_resets_while_bytes_arrive() {
+        let (mut a, mut b) = tokio::io::duplex(1024);
+        let cancel = CancellationToken::new();
+        // A slow but steady sender (a byte every 40 ms for ~0.8 s) beats a 200 ms timeout.
+        let w = tokio::spawn(async move {
+            for _ in 0..20 {
+                a.write_all(&[7]).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+            a
+        });
+        let mut buf = [0u8; 20];
+        read_exact_watch(&mut b, &mut buf, &cancel, Duration::from_millis(200)).await.unwrap();
+        let _a = w.await.unwrap();
+        // Then silence: the timeout fires.
+        let e = read_exact_watch(&mut b, &mut buf[..1], &cancel, Duration::from_millis(200)).await.unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
     }
 }

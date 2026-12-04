@@ -24,7 +24,7 @@ use crate::protocol::*;
 use crate::settings::Compression;
 use crate::transfer::bitmap::Bitmap;
 use crate::transfer::scan::SourceItem;
-use crate::transfer::{chunk_count, chunk_len, fileio, kib_permits, memory_budget, BufPool, TransferCtl};
+use crate::transfer::{chunk_count, chunk_len, fileio, kib_permits, memory_budget, BufPool, TransferCtl, PAUSED_REASON};
 
 /// Chunk reads (each may open a file) in flight at once.
 const READ_AHEAD_OPS: usize = 32;
@@ -62,7 +62,12 @@ struct SendCtx {
     pool: BufPool,
     /// Chunks ready to send, shared by every data stream.
     ready: tokio::sync::Mutex<mpsc::Receiver<Result<ReadyChunk>>>,
+    /// The receiver expects pings on idle streams (protocol 2+).
+    keepalive: bool,
 }
+
+/// Ping an idle data stream this often (receivers drop streams silent for 45 s).
+const KEEPALIVE: Duration = Duration::from_secs(10);
 
 fn open_for_read(path: &std::path::Path) -> std::io::Result<File> {
     let mut o = std::fs::OpenOptions::new();
@@ -176,7 +181,15 @@ async fn read_ahead(ctx: Arc<SendCtx>, queue: Vec<ChunkRef>, tx: mpsc::Sender<Re
 /// Sends ready chunks on one stream until the read-ahead queue is drained.
 async fn pump<W: AsyncWrite + Unpin + ?Sized>(ctx: Arc<SendCtx>, w: &mut W) -> Result<()> {
     loop {
-        let next = { ctx.ready.lock().await.recv().await };
+        // While waiting for the disk (e.g. antivirus scanning a big file), ping so the
+        // receiver can tell an idle stream from a dead one.
+        let next = loop {
+            match timeout(KEEPALIVE, async { ctx.ready.lock().await.recv().await }).await {
+                Ok(n) => break n,
+                Err(_) if ctx.keepalive => send_frame(w, &Frame::Ping).await?,
+                Err(_) => {}
+            }
+        };
         let Some(r) = next else { break };
         let c = r.map_err(|e| anyhow::Error::new(DiskError(format!("{e:#}"))))?;
         ctx.inner.limiter.acquire(c.end - c.start).await;
@@ -296,6 +309,11 @@ async fn send_inner(
     };
     *ctl.peer_name.lock() = peer_hello.name.clone();
     *ctl.peer_fp.lock() = Some(peer_fp);
+    // Newer receivers can ask for lost pieces (`Need`) and match invites to offers.
+    let peer_v2 = peer_hello.version >= V_RECOVERY && inner.protocol_version >= V_RECOVERY;
+    if let (true, Some(token)) = (peer_v2, req.invite) {
+        send_frame(&mut wr, &Frame::InviteRef(token)).await?;
+    }
 
     let offer = Offer {
         transfer: ctl.id,
@@ -333,6 +351,7 @@ async fn send_inner(
         fixed: fixed_streams,
         link,
         single: route_max <= 1,
+        peer_v2,
         compress: match settings.compression {
             Compression::On => true,
             Compression::Off => false,
@@ -379,6 +398,11 @@ async fn send_inner(
             let r = send_round(inner, ctl, &sources, chunk_size, &plan, queue, &dialer, peer_fp, &mut wr).await;
             if let Err(e) = r {
                 reader.abort();
+                if e.downcast_ref::<PauseForResume>().is_some() {
+                    tracing::info!("transfer {}: {e:#}; pausing so it can resume", ctl.id);
+                    let _ = send_frame(&mut wr, &Frame::Cancel { reason: PAUSED_REASON.into() }).await;
+                    return Ok(End::Cancelled(PAUSED_REASON.into()));
+                }
                 if ctl.user_cancelled.load(Ordering::Acquire) {
                     let _ = send_frame(&mut wr, &Frame::Cancel { reason: ctl.cancel_reason() }).await;
                     return Ok(End::Cancelled(ctl.cancel_reason()));
@@ -457,6 +481,7 @@ const SMALL_TRANSFER: u64 = 4 << 20;
 const BYTES_PER_STREAM: u64 = 8 << 20;
 
 struct StreamPlan {
+    peer_v2: bool,
     max: usize,
     fixed: bool,
     link: LinkKind,
@@ -473,6 +498,16 @@ impl std::fmt::Display for DiskError {
     }
 }
 impl std::error::Error for DiskError {}
+
+/// A stream broke and the receiver is too old to recover in place: pause for resume.
+#[derive(Debug)]
+struct PauseForResume(String);
+impl std::fmt::Display for PauseForResume {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "connection dropped: {}", self.0)
+    }
+}
+impl std::error::Error for PauseForResume {}
 
 /// Chunks still to send and their total size. With `default_all`, items missing from
 /// `have` need every chunk (resume info); otherwise items missing are complete (Need).
@@ -535,6 +570,7 @@ async fn send_round<W: AsyncWrite + Unpin>(
         reads_left: left.into_iter().map(AtomicU32::new).collect(),
         pool: BufPool::new(chunk_size as usize + HDR_ROOM, budget),
         ready: tokio::sync::Mutex::new(ready_rx),
+        keepalive: plan.peer_v2,
     });
     let reader_task = tokio::spawn(read_ahead(ctx.clone(), queue, ready_tx, budget));
     let result = if plan.single || pending_bytes <= SMALL_TRANSFER {
@@ -577,6 +613,12 @@ async fn run_streams(ctx: &Arc<SendCtx>, plan: &StreamPlan, pending_bytes: u64, 
                 Some(Ok(Err(e))) => {
                     if e.downcast_ref::<DiskError>().is_some() || ctl.cancel.is_cancelled() {
                         res = Err(e);
+                        break;
+                    }
+                    if !plan.peer_v2 {
+                        // An older receiver can't ask for the lost pieces: stop as
+                        // "Paused" so the transfer resumes with only what's missing.
+                        res = Err(anyhow::Error::new(PauseForResume(format!("{e:#}"))));
                         break;
                     }
                     failures += 1;

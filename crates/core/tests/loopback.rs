@@ -21,6 +21,7 @@ async fn node(configure: impl FnOnce(&mut Settings)) -> Node {
         StartOptions {
             port: Some(0),
             discovery: false,
+            ..Default::default()
         },
     )
     .await
@@ -130,6 +131,7 @@ async fn sends_files_and_folders() {
             peer_name: "B".into(),
             paths: vec![big.clone(), folder.clone(), src.path().join("empty.txt")],
             text: None,
+            invite: None,
         })
         .unwrap();
     let r = wait_finished(&mut a.events, id).await;
@@ -176,7 +178,7 @@ async fn decline_and_receiving_off() {
     let (_e, _s, _h, _d) = auto_answer(b, false);
     let id = a
         .engine
-        .send(SendRequest { route, expect: None, peer_name: "B".into(), paths: vec![f.clone()], text: None })
+        .send(SendRequest { route, expect: None, peer_name: "B".into(), paths: vec![f.clone()], text: None, invite: None })
         .unwrap();
     assert_eq!(wait_finished(&mut a.events, id).await.state, TransferState::Declined);
 
@@ -184,7 +186,7 @@ async fn decline_and_receiving_off() {
     let route = route_to(&c);
     let id = a
         .engine
-        .send(SendRequest { route, expect: None, peer_name: "C".into(), paths: vec![f], text: None })
+        .send(SendRequest { route, expect: None, peer_name: "C".into(), paths: vec![f], text: None, invite: None })
         .unwrap();
     let r = wait_finished(&mut a.events, id).await;
     assert_eq!(r.state, TransferState::Declined);
@@ -208,6 +210,7 @@ async fn refuses_wrong_identity() {
             peer_name: "B".into(),
             paths: vec![f],
             text: None,
+            invite: None,
         })
         .unwrap();
     let r = wait_finished(&mut a.events, id).await;
@@ -236,6 +239,7 @@ async fn text_and_conflict_rename() {
             peer_name: "B".into(),
             paths: vec![f],
             text: Some("hello there".into()),
+            invite: None,
         })
         .unwrap();
     let mut got_text = None;
@@ -291,7 +295,7 @@ async fn pause_then_resume_sends_only_the_rest() {
 
     let id = a
         .engine
-        .send(SendRequest { route: route.clone(), expect: Some(expect), peer_name: "B".into(), paths: vec![big.clone()], text: None })
+        .send(SendRequest { route: route.clone(), expect: Some(expect), peer_name: "B".into(), paths: vec![big.clone()], text: None, invite: None })
         .unwrap();
     // Wait until some data moved, then pause.
     loop {
@@ -317,7 +321,7 @@ async fn pause_then_resume_sends_only_the_rest() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let id2 = a
         .engine
-        .send(SendRequest { route, expect: Some(expect), peer_name: "B".into(), paths: vec![big.clone()], text: None })
+        .send(SendRequest { route, expect: Some(expect), peer_name: "B".into(), paths: vec![big.clone()], text: None, invite: None })
         .unwrap();
     let r2 = wait_finished(&mut a.events, id2).await;
     assert_eq!(r2.state, TransferState::Done, "{}", r2.message);
@@ -375,7 +379,7 @@ async fn pause_restart_resume_folder() {
     let bdir = tempfile::tempdir().unwrap();
     let save = bdir.path().join("recv");
     let start_b = || async {
-        let (e, ev) = Engine::start(AppPaths::new(bdir.path().join("cfg")).unwrap(), StartOptions { port: Some(0), discovery: false })
+        let (e, ev) = Engine::start(AppPaths::new(bdir.path().join("cfg")).unwrap(), StartOptions { port: Some(0), discovery: false, ..Default::default() })
             .await
             .unwrap();
         let mut s = e.settings();
@@ -396,7 +400,7 @@ async fn pause_restart_resume_folder() {
     });
     let id = a
         .engine
-        .send(SendRequest { route: route1, expect: Some(b1.device_id()), peer_name: "B".into(), paths: vec![folder.clone()], text: None })
+        .send(SendRequest { route: route1, expect: Some(b1.device_id()), peer_name: "B".into(), paths: vec![folder.clone()], text: None, invite: None })
         .unwrap();
     loop {
         match a.events.recv().await.unwrap() {
@@ -435,7 +439,7 @@ async fn pause_restart_resume_folder() {
     a.engine.update_settings(s).unwrap();
     let id2 = a
         .engine
-        .send(SendRequest { route: route2, expect: Some(b2.device_id()), peer_name: "B".into(), paths: vec![folder.clone()], text: None })
+        .send(SendRequest { route: route2, expect: Some(b2.device_id()), peer_name: "B".into(), paths: vec![folder.clone()], text: None, invite: None })
         .unwrap();
     let r2 = wait_finished(&mut a.events, id2).await;
     assert_eq!(r2.state, TransferState::Done, "{}", r2.message);
@@ -462,7 +466,7 @@ async fn small_chunks_and_receiver_cancel() {
     let (_eb, save, recv, _d) = auto_answer(b, true);
     let id = a
         .engine
-        .send(SendRequest { route, expect: None, peer_name: "B".into(), paths: vec![folder.clone()], text: None })
+        .send(SendRequest { route, expect: None, peer_name: "B".into(), paths: vec![folder.clone()], text: None, invite: None })
         .unwrap();
     assert_eq!(wait_finished(&mut a.events, id).await.state, TransferState::Done);
     assert_eq!(recv.await.unwrap()[0].state, TransferState::Done);
@@ -476,7 +480,7 @@ async fn small_chunks_and_receiver_cancel() {
     let csave = c.save.clone();
     let id = a
         .engine
-        .send(SendRequest { route, expect: None, peer_name: "C".into(), paths: vec![folder.clone()], text: None })
+        .send(SendRequest { route, expect: None, peer_name: "C".into(), paths: vec![folder.clone()], text: None, invite: None })
         .unwrap();
     let mut rid = None;
     loop {
@@ -563,10 +567,126 @@ async fn survives_a_broken_stream() {
             peer_name: "B".into(),
             paths: vec![big.clone()],
             text: None,
+            invite: None,
         })
         .unwrap();
     let r = wait_finished(&mut a.events, id).await;
     assert_eq!(r.state, TransferState::Done, "{}", r.message);
     assert_eq!(recv.await.unwrap()[0].state, TransferState::Done);
     assert!(same(&big, &save.join("video.bin")));
+}
+
+async fn node_v(version: u16) -> Node {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::new(dir.path().join("cfg")).unwrap();
+    let (engine, events) = Engine::start(
+        paths,
+        StartOptions { port: Some(0), discovery: false, protocol_version: Some(version) },
+    )
+    .await
+    .unwrap();
+    let save = dir.path().join("recv");
+    let mut s = engine.settings();
+    s.save_dir = save.clone();
+    s.receive_mode = ReceiveMode::Everyone;
+    engine.update_settings(s).unwrap();
+    Node { engine, events, _dir: dir, save }
+}
+
+/// An accepted Wi-Fi Direct invite accepts only the offer that names that invite,
+/// once; a revoked approval (failed join) asks again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn invite_approval_is_scoped_and_revocable() {
+    let src = tempfile::tempdir().unwrap();
+    let f = src.path().join("a.txt");
+    std::fs::write(&f, "hello").unwrap();
+    let mut a = node(|_| {}).await;
+    let mut b = node(|_| {}).await;
+    let route = route_to(&b);
+    let (aid, bid) = (a.engine.device_id(), b.engine.device_id());
+
+    // Sends with `invite`; returns whether B prompted (it then declines).
+    async fn try_send(a: &mut Node, b: &mut Node, route: &Route, bid: DeviceId, f: &Path, invite: Option<[u8; 6]>) -> bool {
+        let id = a
+            .engine
+            .send(SendRequest { route: route.clone(), expect: Some(bid), peer_name: "B".into(), paths: vec![f.to_path_buf()], text: None, invite })
+            .unwrap();
+        let mut prompted = false;
+        loop {
+            match b.events.recv().await.unwrap() {
+                EngineEvent::Incoming(r) => {
+                    prompted = true;
+                    b.engine.respond(r.transfer, Decision::decline());
+                }
+                EngineEvent::Finished(_) => break,
+                _ => {}
+            }
+            if prompted {
+                break;
+            }
+        }
+        wait_finished(&mut a.events, id).await;
+        prompted
+    }
+
+    b.engine.pre_approve(aid, [1; 6]);
+    assert!(try_send(&mut a, &mut b, &route, bid, &f, None).await, "offer without the invite must ask");
+    assert!(try_send(&mut a, &mut b, &route, bid, &f, Some([2; 6])).await, "another invite must ask");
+    assert!(!try_send(&mut a, &mut b, &route, bid, &f, Some([1; 6])).await, "the approved invite is accepted");
+    assert!(try_send(&mut a, &mut b, &route, bid, &f, Some([1; 6])).await, "approval is used once");
+
+    b.engine.pre_approve(aid, [3; 6]);
+    b.engine.revoke_approval(aid, [3; 6]); // joining the direct link failed
+    assert!(try_send(&mut a, &mut b, &route, bid, &f, Some([3; 6])).await, "revoked approval must ask");
+}
+
+/// With an older peer (no `Need`), a broken stream ends the transfer as "Paused"
+/// with partial data kept, and sending again finishes it without starting over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mixed_version_recovery_falls_back_to_resume() {
+    for (sender_v, receiver_v) in [(2u16, 1u16), (1, 2)] {
+        let src = tempfile::tempdir().unwrap();
+        let big = src.path().join("movie.bin");
+        let total = 40 * 1024 * 1024 + 5;
+        write_random(&big, total, 11);
+
+        let mut a = node_v(sender_v).await;
+        let mut b = node_v(receiver_v).await;
+        let save = b.save.clone();
+        let eb = b.engine.clone();
+        let bid = b.engine.device_id();
+        let bport = b.engine.port();
+        tokio::spawn(async move {
+            while let Some(ev) = b.events.recv().await {
+                if let EngineEvent::Incoming(r) = ev {
+                    eb.respond(r.transfer, Decision::accept());
+                }
+            }
+        });
+        let direct: std::net::SocketAddr = format!("127.0.0.1:{bport}").parse().unwrap();
+        let proxy = flaky_proxy(direct, 1, 3 * 1024 * 1024).await;
+        let send = |a: &Node, addr| {
+            a.engine
+                .send(SendRequest {
+                    route: Route::Tcp { addrs: vec![addr], link: LinkKind::Loopback },
+                    expect: Some(bid),
+                    peer_name: "B".into(),
+                    paths: vec![big.clone()],
+                    text: None,
+                    invite: None,
+                })
+                .unwrap()
+        };
+        let id = send(&a, proxy);
+        let r = wait_finished(&mut a.events, id).await;
+        assert_eq!(r.state, TransferState::Cancelled, "v{sender_v}->v{receiver_v}: {}", r.message);
+        assert_eq!(r.message, "Paused", "v{sender_v}->v{receiver_v}");
+
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let id = send(&a, direct);
+        let r = wait_finished(&mut a.events, id).await;
+        assert_eq!(r.state, TransferState::Done, "v{sender_v}->v{receiver_v}: {}", r.message);
+        assert!((r.moved_bytes as usize) < total, "v{sender_v}->v{receiver_v}: resent everything");
+        assert!(same(&big, &save.join("movie.bin")));
+    }
 }

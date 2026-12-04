@@ -134,6 +134,20 @@ Use `--config <folder>` to run a second instance on the same PC.
    exactly what is missing, the sender sends those and says `AllSent` again (up to
    3 rounds).
 
+**Reliability details**
+
+* One task owns each control connection and hands over whole frames, so nothing can
+  interrupt a frame halfway through.
+* Every payload read stops at once when the transfer is cancelled. A data stream that
+  delivers no bytes for 45 s is treated as dead; senders ping idle streams every 10 s.
+* **Protocol version 2** added `Need`, `InviteRef` and pings, and both sides announce
+  their version in `Hello`. With an older peer, a broken stream ends the transfer as
+  *Paused* (partial data kept), and sending again resumes with only what's missing.
+* Accepting a Wi-Fi Direct invite approves only the offer that carries that invite's
+  token (`InviteRef`), once, within 3 minutes. The approval is withdrawn if joining
+  fails. Trusted devices skip the prompt only when "auto-accept trusted devices" is on.
+  Invites the receive mode would refuse anyway are ignored.
+
 ## Documentation
 
 * [docs/TESTING.md](docs/TESTING.md) — checklist for testing on two PCs

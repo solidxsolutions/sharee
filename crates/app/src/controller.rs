@@ -557,9 +557,15 @@ impl App {
                 }
             }
             InviteReceived { from, name, token } => {
+                let s = self.engine.settings();
                 let trusted = self.engine.trusted().iter().any(|t| t.id == from.to_hex());
-                if trusted {
-                    self.join_invite(from, token, name);
+                let mode = s.effective_receive_mode();
+                if mode == ReceiveMode::Off || (mode == ReceiveMode::TrustedOnly && !trusted) {
+                    // The offer would be declined anyway: don't drop our Wi-Fi for it.
+                    tracing::info!("ignoring direct-link invite from {name} (receiving is limited)");
+                } else if trusted && s.auto_accept_trusted {
+                    // Files from this device are accepted without asking anyway.
+                    self.join_invite(from, token, name, false);
                 } else {
                     self.st.lock().invite = Some((from, token, name.clone()));
                     let n = name.clone();
@@ -589,18 +595,26 @@ impl App {
         }
     }
 
-    /// Joins the inviter's direct Wi-Fi link. Accepting the invite also accepts the
-    /// files that follow, so the receiver answers one prompt, not two.
-    fn join_invite(self: &Arc<Self>, from: DeviceId, token: [u8; 6], name: String) {
-        self.engine.pre_approve(from);
+    /// Joins the inviter's direct Wi-Fi link. When the user accepted the invite
+    /// (`approve`), that also accepts the one offer sent for this invite, so the
+    /// receiver answers one prompt, not two. A failed join withdraws the approval.
+    fn join_invite(self: &Arc<Self>, from: DeviceId, token: [u8; 6], name: String, approve: bool) {
+        if approve {
+            self.engine.pre_approve(from, token);
+        }
         let radios = self.radios.lock().clone();
         let me = self.clone();
         self.toast(&format!("Connecting directly to {name}…"), false);
         self.rt.spawn(async move {
-            if let Some(r) = radios {
-                if let Err(e) = r.join(token).await {
-                    me.toast(&format!("Direct link failed: {e:#}"), true);
+            let r = match radios {
+                Some(r) => r.join(token).await,
+                None => Err(anyhow::anyhow!("radios are not running")),
+            };
+            if let Err(e) = r {
+                if approve {
+                    me.engine.revoke_approval(from, token);
                 }
+                me.toast(&format!("Direct link failed: {e:#}"), true);
             }
         });
     }
@@ -612,7 +626,7 @@ impl App {
             t.hide("invite");
         }
         if let (true, Some((from, token, name))) = (accept, inv) {
-            self.join_invite(from, token, name);
+            self.join_invite(from, token, name, true);
         }
     }
 
@@ -820,8 +834,8 @@ impl App {
             me.st.lock().busy.remove(&peer_id);
             me.refresh_peers();
             match result {
-                Ok((route, expect, name)) => {
-                    match me.engine.send(SendRequest { route, expect, peer_name: name.clone(), paths, text }) {
+                Ok((route, invite, expect, name)) => {
+                    match me.engine.send(SendRequest { route, expect, peer_name: name.clone(), paths, text, invite }) {
                         Ok(_) => me.toast(&format!("Sending to {name}…"), false),
                         Err(e) => me.toast(&format!("{e:#}"), true),
                     }
@@ -831,10 +845,10 @@ impl App {
         });
     }
 
-    async fn route_for(self: &Arc<Self>, peer_id: &str, bytes: u64) -> Result<(Route, Option<DeviceId>, String)> {
+    async fn route_for(self: &Arc<Self>, peer_id: &str, bytes: u64) -> Result<(Route, Option<[u8; 6]>, Option<DeviceId>, String)> {
         if let Some(addr) = peer_id.strip_prefix("manual:") {
             let addr: SocketAddr = addr.parse()?;
-            return Ok((Route::Tcp { addrs: vec![addr], link: LinkKind::Lan }, None, addr.to_string()));
+            return Ok((Route::Tcp { addrs: vec![addr], link: LinkKind::Lan }, None, None, addr.to_string()));
         }
         let id = DeviceId::from_hex(peer_id).ok_or_else(|| anyhow::anyhow!("unknown device"))?;
         let peer = self
@@ -843,14 +857,14 @@ impl App {
             .get(&id)
             .ok_or_else(|| anyhow::anyhow!("That device is no longer nearby"))?;
         let radios = self.radios.lock().clone();
-        let route = match radios {
+        let (route, invite) = match radios {
             Some(r) => {
                 let me = self.clone();
                 r.route_to(&peer, bytes, &move |msg| me.toast(&msg, false)).await?
             }
-            None => Route::Tcp { addrs: peer.addrs(), link: LinkKind::Lan },
+            None => (Route::Tcp { addrs: peer.addrs(), link: LinkKind::Lan }, None),
         };
-        Ok((route, Some(peer.id), peer.name))
+        Ok((route, invite, Some(peer.id), peer.name))
     }
 
     fn resume(self: &Arc<Self>, id: TransferId) {

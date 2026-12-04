@@ -11,8 +11,8 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{oneshot, Notify, Semaphore};
+use tokio::io::{AsyncRead, AsyncWriteExt};
+use tokio::sync::{mpsc, oneshot, Notify, Semaphore};
 use tokio::time::timeout;
 
 use crate::engine::{Decision, End, EngineEvent, IncomingRequest, Inner, LinkKind, TransferState};
@@ -131,7 +131,17 @@ pub(crate) struct Incoming {
     claimed: Mutex<HashSet<PathBuf>>,
     /// Records files already saved, so a paused transfer does not resend them.
     journal: PathBuf,
+    /// The sender understands `Need` (protocol 2+); otherwise lost pieces end the
+    /// transfer as "Paused" so it can be resumed.
+    peer_v2: bool,
+    /// A stream that delivers no bytes for this long is considered dead.
+    idle: Duration,
 }
+
+/// Newer senders ping idle data streams every few seconds, so silence this long means
+/// the stream is dead. Older senders don't ping: allow them long pauses.
+const IDLE_V2: Duration = Duration::from_secs(45);
+const IDLE_V1: Duration = Duration::from_secs(600);
 
 /// Files an interrupted transfer already saved (pause/resume across restarts).
 #[derive(Serialize, Deserialize)]
@@ -237,7 +247,7 @@ impl Incoming {
             .await
             .map_err(|_| anyhow!("transfer stopped"))?;
         let mut buf = self.pool.get(len);
-        r.read_exact(&mut buf[..len]).await?;
+        read_exact_watch(r, &mut buf[..len], &self.ctl.cancel, self.idle).await?;
         if item.skip {
             bail!("received data for a skipped file");
         }
@@ -559,9 +569,15 @@ pub(crate) async fn handle_control(
 ) -> Result<()> {
     let (mut rd, mut wr) = tokio::io::split(stream);
     send_frame(&mut wr, &Frame::Hello(inner.hello(Role::Control))).await?;
-    let offer = match timeout(Duration::from_secs(30), read_frame(&mut rd)).await?? {
-        Frame::Offer(o) => o,
-        f => bail!("expected an offer, got {f:?}"),
+    let peer_v2 = hello.version >= V_RECOVERY && inner.protocol_version >= V_RECOVERY;
+    // Nothing races these reads, so reading them directly is safe.
+    let mut invite = None;
+    let offer = loop {
+        match timeout(Duration::from_secs(30), read_frame(&mut rd)).await?? {
+            Frame::InviteRef(t) if peer_v2 && invite.is_none() => invite = Some(t),
+            Frame::Offer(o) => break o,
+            f => bail!("expected an offer, got {f:?}"),
+        }
     };
     if let Err(e) = validate(&offer) {
         let _ = send_frame(&mut wr, &Frame::Decline { reason: format!("{e}") }).await;
@@ -611,9 +627,16 @@ pub(crate) async fn handle_control(
         format!("{} files", file_items.len())
     };
 
+    // From here on one task owns the read side and hands over whole frames, so waiting
+    // on anything else (a decision, a notification) can never cut a frame in half.
+    let slot: Arc<std::sync::OnceLock<Arc<Incoming>>> = Arc::new(std::sync::OnceLock::new());
+    let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel();
+    let reader = AbortOnDrop(tokio::spawn(control_reader(rd, slot.clone(), ctrl_tx)));
+
     let sig = offer_signature(&offer);
     let resume_root = inner.take_resume_token(&peer_fp, &sig);
-    let pre_approved = inner.take_pre_approval(&peer_id);
+    // Accepting the Wi-Fi Direct invite for exactly this offer counts as accepting it.
+    let pre_approved = inner.approvals.take(&peer_id, invite);
     let decision = if (trusted && settings.auto_accept_trusted) || resume_root.is_some() || pre_approved {
         Decision {
             accept: true,
@@ -639,7 +662,7 @@ pub(crate) async fn handle_control(
         }));
         let d = tokio::select! {
             d = rx => d.unwrap_or_else(|_| Decision::decline()),
-            _ = read_frame(&mut rd) => {
+            _ = ctrl_rx.recv() => {
                 // Sender cancelled or disconnected while we were asking.
                 inner.pending.lock().remove(&offer.transfer);
                 inner.emit(EngineEvent::IncomingWithdrawn(offer.transfer));
@@ -737,7 +760,10 @@ pub(crate) async fn handle_control(
         policy: settings.conflict_policy,
         claimed: Mutex::new(HashSet::new()),
         journal,
+        peer_v2,
+        idle: if peer_v2 { IDLE_V2 } else { IDLE_V1 },
     });
+    let _ = slot.set(inc.clone());
     inner.incoming.lock().insert(offer.transfer, inc.clone());
 
     let streams = if settings.parallel_streams > 0 {
@@ -754,7 +780,8 @@ pub(crate) async fn handle_control(
     }
     ctl.set_state(TransferState::Transferring);
 
-    let end = receive_until_done(&inc, &mut rd, &mut wr).await;
+    let end = receive_until_done(&inc, &mut ctrl_rx, &mut wr).await;
+    drop(reader);
     inner.incoming.lock().remove(&offer.transfer);
     // Let in-flight disk writes finish before closing or renaming anything.
     inc.drain_writes().await;
@@ -798,6 +825,40 @@ pub(crate) async fn handle_control(
     Ok(())
 }
 
+/// Aborts a task when dropped (any early return from the control handler).
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Owns the control stream's read side: delivers whole frames, and on single-stream
+/// transfers reads chunk payloads itself (straight into the transfer).
+async fn control_reader<R: AsyncRead + Unpin>(
+    mut rd: R,
+    slot: Arc<std::sync::OnceLock<Arc<Incoming>>>,
+    tx: mpsc::UnboundedSender<Result<Frame>>,
+) {
+    loop {
+        let r = match read_frame(&mut rd).await {
+            Ok(Frame::Chunk(h)) => match slot.get() {
+                Some(inc) => match inc.receive_chunk(h, &mut rd).await {
+                    Ok(()) => continue,
+                    Err(e) => Err(e),
+                },
+                None => Err(anyhow!("data arrived before the transfer was accepted")),
+            },
+            Ok(f) => Ok(f),
+            Err(e) => Err(anyhow::Error::new(e)),
+        };
+        let stop = r.is_err();
+        if tx.send(r).is_err() || stop {
+            break;
+        }
+    }
+}
+
 /// A connection problem (as opposed to bad data or a disk error).
 fn is_network_error(e: &anyhow::Error) -> bool {
     e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() != std::io::ErrorKind::InvalidData))
@@ -827,23 +888,23 @@ impl Incoming {
 }
 
 /// Reads the control stream until the sender says AllSent and every chunk has arrived.
-async fn receive_until_done<R, W>(inc: &Arc<Incoming>, rd: &mut R, wr: &mut W) -> std::result::Result<(), End>
+type CtrlRx = mpsc::UnboundedReceiver<Result<Frame>>;
+
+async fn receive_until_done<W>(inc: &Arc<Incoming>, rd: &mut CtrlRx, wr: &mut W) -> std::result::Result<(), End>
 where
-    R: AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin,
 {
     let mut rounds = 0;
     receive_until_done_rounds(inc, rd, wr, &mut rounds).await
 }
 
-async fn receive_until_done_rounds<R, W>(
+async fn receive_until_done_rounds<W>(
     inc: &Arc<Incoming>,
-    rd: &mut R,
+    rd: &mut CtrlRx,
     wr: &mut W,
     rounds: &mut u32,
 ) -> std::result::Result<(), End>
 where
-    R: AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin,
 {
     let ctl = &inc.ctl;
@@ -857,22 +918,28 @@ where
     };
     loop {
         tokio::select! {
-            f = read_frame(rd) => match f {
-                Ok(Frame::Chunk(h)) => {
-                    if let Err(e) = inc.receive_chunk(h, rd).await {
-                        let _ = send_frame(wr, &Frame::Cancel { reason: format!("Receiver error: {e:#}") }).await;
-                        return Err(fail(e));
-                    }
-                }
-                Ok(Frame::StreamDone) | Ok(Frame::Ping) => {}
-                Ok(Frame::AllSent) => break,
-                Ok(Frame::Cancel { reason }) => {
+            // Whole frames from the reader task: receiving from a channel is cancel-safe.
+            f = rd.recv() => match f {
+                Some(Ok(Frame::StreamDone)) | Some(Ok(Frame::Ping)) => {}
+                Some(Ok(Frame::AllSent)) => break,
+                Some(Ok(Frame::Cancel { reason })) => {
                     *ctl.remote_reason.lock() = Some(reason.clone());
                     ctl.cancel.cancel();
                     return Err(End::Cancelled(reason));
                 }
-                Ok(other) => return Err(End::Failed(format!("Protocol error: unexpected {other:?}"))),
-                Err(e) => return Err(End::Failed(format!("Connection lost: {e}"))),
+                Some(Ok(other)) => return Err(End::Failed(format!("Protocol error: unexpected {other:?}"))),
+                Some(Err(e)) if is_network_error(&e) => {
+                    let remote = ctl.remote_reason.lock().clone();
+                    return Err(match remote {
+                        Some(r) => End::Cancelled(r),
+                        None => End::Failed(format!("Connection lost: {e:#}")),
+                    });
+                }
+                Some(Err(e)) => {
+                    let _ = send_frame(wr, &Frame::Cancel { reason: format!("Receiver error: {e:#}") }).await;
+                    return Err(fail(e));
+                }
+                None => return Err(End::Failed("Connection lost".into())),
             },
             _ = ctl.cancel.cancelled() => {
                 let reason = ctl.cancel_reason();
@@ -916,6 +983,13 @@ where
                     let msg = format!("{left} pieces never arrived");
                     let _ = send_frame(wr, &Frame::Complete { ok: false, message: msg.clone() }).await;
                     return Err(End::Failed(msg));
+                }
+                if !inc.peer_v2 {
+                    // An older sender can't resend single pieces: end as "Paused" so
+                    // pressing ▶ (or sending again) resumes with only what's missing.
+                    tracing::info!("transfer {}: {left} pieces lost; pausing for resume", ctl.id);
+                    let _ = send_frame(wr, &Frame::Cancel { reason: PAUSED_REASON.into() }).await;
+                    return Err(End::Cancelled(PAUSED_REASON.into()));
                 }
                 tracing::info!("transfer {}: asking again for {left} lost pieces", ctl.id);
                 if send_frame(wr, &Frame::Need(inc.missing())).await.is_err() {
@@ -966,16 +1040,16 @@ pub(crate) async fn handle_data(
     inc.active_streams.fetch_add(1, Ordering::AcqRel);
     let r: Result<()> = async {
         loop {
-            tokio::select! {
-                f = read_frame(&mut stream) => match f? {
-                    Frame::Chunk(h) => {
-                        inc.receive_chunk(h, &mut stream).await?
-                    }
-                    Frame::StreamDone | Frame::Cancel { .. } => break,
-                    Frame::Ping => {}
-                    other => bail!("unexpected frame on data stream: {other:?}"),
-                },
-                _ = inc.ctl.cancel.cancelled() => break,
+            let f = match read_frame_watch(&mut stream, &inc.ctl.cancel, inc.idle).await {
+                Ok(f) => f,
+                Err(_) if inc.ctl.cancel.is_cancelled() => break,
+                Err(e) => return Err(e.into()),
+            };
+            match f {
+                Frame::Chunk(h) => inc.receive_chunk(h, &mut stream).await?,
+                Frame::StreamDone | Frame::Cancel { .. } => break,
+                Frame::Ping => {}
+                other => bail!("unexpected frame on data stream: {other:?}"),
             }
         }
         Ok(())
@@ -994,4 +1068,53 @@ pub(crate) async fn handle_data(
     inc.notify.notify_one();
     let _ = stream.shutdown().await;
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    /// Frames that arrive in pieces, while notifications keep waking the control loop,
+    /// still come out whole and in order (the reader task owns the stream).
+    #[tokio::test]
+    async fn partial_frames_survive_wakeups() {
+        let (mut tx_side, rx_side) = tokio::io::duplex(64);
+        let slot = Arc::new(std::sync::OnceLock::new());
+        let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel();
+        let _reader = AbortOnDrop(tokio::spawn(control_reader(rx_side, slot, ctrl_tx)));
+
+        let frames = vec![
+            Frame::Ping,
+            Frame::Need(vec![ItemHave { item: 3, skip: false, done: vec![0xAA; 300] }]),
+            Frame::Cancel { reason: "x".repeat(500) },
+            Frame::AllSent,
+        ];
+        let bytes: Vec<u8> = frames.iter().flat_map(|f| encode_frame(f).unwrap()).collect();
+        let writer = tokio::spawn(async move {
+            for piece in bytes.chunks(7) {
+                tx_side.write_all(piece).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            tx_side
+        });
+        let notify = Arc::new(Notify::new());
+        let n2 = notify.clone();
+        let spammer = tokio::spawn(async move {
+            loop {
+                n2.notify_one();
+                tokio::time::sleep(Duration::from_micros(300)).await;
+            }
+        });
+        let mut got = Vec::new();
+        while got.len() < frames.len() {
+            tokio::select! {
+                f = ctrl_rx.recv() => got.push(f.expect("reader ended").expect("bad frame")),
+                _ = notify.notified() => {}
+            }
+        }
+        spammer.abort();
+        let _ = writer.await;
+        assert_eq!(got, frames);
+    }
 }

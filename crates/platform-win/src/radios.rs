@@ -312,8 +312,14 @@ impl Radios {
     }
 
     /// Picks the fastest working route to `peer` for a transfer of about `bytes`,
-    /// following the user's preference.
-    pub async fn route_to(self: &Arc<Self>, peer: &Peer, bytes: u64, progress: &(dyn Fn(String) + Send + Sync)) -> Result<Route> {
+    /// following the user's preference. Also returns the Wi-Fi Direct invite token when
+    /// the route is a direct link (pass it in `SendRequest::invite`).
+    pub async fn route_to(
+        self: &Arc<Self>,
+        peer: &Peer,
+        bytes: u64,
+        progress: &(dyn Fn(String) + Send + Sync),
+    ) -> Result<(Route, Option<[u8; 6]>)> {
         let s = self.engine.settings();
         // A shared network is reachable, but when both PCs are on Wi-Fi every byte
         // crosses the air twice (through the access point). For a big transfer a direct
@@ -341,7 +347,7 @@ impl Radios {
                         continue;
                     }
                     if probe_any(&addrs).await.is_some() {
-                        return Ok(Route::Tcp { addrs, link: LinkKind::Lan });
+                        return Ok((Route::Tcp { addrs, link: LinkKind::Lan }, None));
                     }
                     errors.push("not reachable over the network (firewall?)".into());
                 }
@@ -358,11 +364,14 @@ impl Radios {
                     }
                     progress(format!("Setting up a direct Wi-Fi link to {}…", peer.name));
                     match self.host_for(peer).await {
-                        Ok(addr) => {
-                            return Ok(Route::Tcp {
-                                addrs: vec![addr],
-                                link: LinkKind::WifiDirect,
-                            })
+                        Ok((addr, token)) => {
+                            return Ok((
+                                Route::Tcp {
+                                    addrs: vec![addr],
+                                    link: LinkKind::WifiDirect,
+                                },
+                                Some(token),
+                            ))
                         }
                         Err(e) => errors.push(format!("Wi-Fi Direct: {e}")),
                     }
@@ -380,7 +389,7 @@ impl Radios {
     }
 
     /// Hosts a Wi-Fi Direct group, invites `peer` over BLE and waits for it to join.
-    async fn host_for(self: &Arc<Self>, peer: &Peer) -> Result<SocketAddr> {
+    async fn host_for(self: &Arc<Self>, peer: &Peer) -> Result<(SocketAddr, [u8; 6])> {
         let token: [u8; 6] = rand::random();
         let (ssid, pass) = wifi_direct_credentials(&token);
         let me = self.clone();
@@ -413,7 +422,7 @@ impl Radios {
                     if !before.contains(&a) && probe(a).await {
                         self.state.lock().invite = None;
                         self.refresh();
-                        return Ok(a);
+                        return Ok((a, token));
                     }
                 }
             }

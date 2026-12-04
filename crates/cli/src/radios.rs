@@ -175,6 +175,7 @@ pub async fn run(cmd: RadioCmd, config: &Option<PathBuf>, port: Option<u16>) -> 
                             peer_name: p.name.clone(),
                             paths,
                             text: None,
+                            invite: None,
                         };
                         crate::run_send(&e, &mut rx, req).await?;
                     }
