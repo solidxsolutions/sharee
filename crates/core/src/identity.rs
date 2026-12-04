@@ -136,7 +136,7 @@ impl Identity {
     }
 
     fn decode(text: &str) -> Result<Identity> {
-        let s: StoredIdentity = serde_json::from_str(text)?;
+        let s: StoredIdentity = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
         let cert_der = unb64(&s.cert)?;
         let key_raw = unb64(&s.key)?;
         let key_der = match s.protection.as_str() {

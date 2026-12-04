@@ -53,7 +53,7 @@ pub fn create(current_mode: usize, on_action: impl Fn(TrayAction) + Send + Sync 
         .build()?;
 
     let a1 = on_action.clone();
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+    let menu_handler: std::sync::Arc<dyn Fn(MenuEvent) + Send + Sync> = std::sync::Arc::new(move |e: MenuEvent| {
         let action = match e.id.0.as_str() {
             "open" => TrayAction::Show,
             "send" => TrayAction::SendFiles,
@@ -65,7 +65,8 @@ pub fn create(current_mode: usize, on_action: impl Fn(TrayAction) + Send + Sync 
         };
         let a = a1.clone();
         let _ = slint::invoke_from_event_loop(move || a(action));
-    }));
+    });
+    MenuEvent::set_event_handler(Some(menu_handler));
     let a2 = on_action;
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
         let show = matches!(

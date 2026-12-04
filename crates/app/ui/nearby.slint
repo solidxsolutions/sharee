@@ -6,8 +6,8 @@ import { AppButton, Avatar, Badge, Card, Icon, Signal } from "widgets.slint";
 component DeviceCard inherits Rectangle {
     in property <PeerItem> peer;
     in property <bool> staged;
-    width: 200px;
-    height: 206px;
+    width: 236px;
+    height: 232px;
     border-radius: Theme.radius-lg;
     background: ta.has-hover ? Theme.surface-hover : Theme.surface;
     border-width: 1px;
@@ -225,12 +225,12 @@ export component NearbyPage inherits Rectangle {
 
         if AppState.peers.length > 0 : grid := ScrollView {
             vertical-stretch: 1;
-            property <int> cols: max(1, floor((self.visible-width + 16px) / 216px));
-            viewport-height: ceil(AppState.peers.length / self.cols) * 222px + 8px;
-            viewport-width: self.visible-width;
+            property <int> cols: max(1, floor((self.visible-width + 16px) / 252px));
+            content-height: ceil(AppState.peers.length / self.cols) * 248px + 8px;
+            content-width: self.visible-width;
             for peer[i] in AppState.peers : DeviceCard {
-                x: mod(i, grid.cols) * 216px;
-                y: floor(i / grid.cols) * 222px + 4px;
+                x: mod(i, grid.cols) * 252px;
+                y: floor(i / grid.cols) * 248px + 4px;
                 peer: peer;
                 staged: AppState.staged-summary != "";
             }

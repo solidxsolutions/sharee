@@ -199,6 +199,13 @@ fn run() -> Result<()> {
     if !args.send.is_empty() {
         app.stage(args.send.clone());
     }
+    // Debug builds: open on a given page / theme (used for UI screenshots).
+    #[cfg(debug_assertions)]
+    {
+        if let Ok(p) = std::env::var("SHAREE_START_PAGE") {
+            ui.global::<AppState>().set_page(p.parse().unwrap_or(0));
+        }
+    }
     let hidden = args.minimized && settings.start_minimized;
     if !hidden {
         ui.show()?;

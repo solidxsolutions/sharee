@@ -151,12 +151,15 @@ component HistoryRow inherits Rectangle {
             }
         }
         Text { text: root.item.when; font-size: 12px; color: Theme.faint; vertical-alignment: center; }
-        HorizontalLayout {
-            spacing: 2px;
-            alignment: end;
-            if root.item.can-open : IconButton { glyph: Icons.open; clicked => { AppState.history-open(root.item.id); } }
-            if root.item.can-open : IconButton { glyph: Icons.folder; clicked => { AppState.history-show(root.item.id); } }
-            if root.item.can-resend : IconButton { glyph: Icons.send; clicked => { AppState.history-resend(root.item.id); } }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 2px;
+                alignment: end;
+                if root.item.can-open : IconButton { glyph: Icons.open; clicked => { AppState.history-open(root.item.id); } }
+                if root.item.can-open : IconButton { glyph: Icons.folder; clicked => { AppState.history-show(root.item.id); } }
+                if root.item.can-resend : IconButton { glyph: Icons.send; clicked => { AppState.history-resend(root.item.id); } }
+            }
         }
     }
 }
@@ -170,7 +173,7 @@ export component HistoryPage inherits Rectangle {
                 horizontal-stretch: 1;
                 spacing: 4px;
                 Text { text: "History"; font-size: 26px; font-weight: 700; color: Theme.text; }
-                Text { text: AppState.history.length + " transfers"; font-size: 13px; color: Theme.muted; }
+                Text { text: AppState.history.length == 1 ? "1 transfer" : AppState.history.length + " transfers"; font-size: 13px; color: Theme.muted; }
             }
             VerticalLayout {
                 alignment: center;

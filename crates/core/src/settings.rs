@@ -163,7 +163,7 @@ impl Settings {
     /// Loads settings, falling back to defaults for a missing/corrupt file or missing keys.
     pub fn load(path: &Path) -> Settings {
         match std::fs::read_to_string(path) {
-            Ok(text) => match toml::from_str::<Settings>(&text) {
+            Ok(text) => match toml::from_str::<Settings>(text.trim_start_matches('\u{feff}')) {
                 Ok(mut s) => {
                     s.normalize();
                     s

@@ -23,7 +23,7 @@ impl TrustStore {
     pub fn load(path: PathBuf) -> Self {
         let devices = std::fs::read_to_string(&path)
             .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
+            .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
         Self { path, devices }
     }
@@ -95,5 +95,18 @@ mod tests {
         let id = t.list()[0].id.clone();
         t.remove(&id);
         assert!(!TrustStore::load(p).is_trusted(&fp));
+    }
+
+    #[test]
+    fn tolerates_utf8_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("trusted.json");
+        let fp = [7u8; 32];
+        let json = format!(
+            "\u{feff}[{{\"id\":\"0707070707070707\",\"name\":\"PC\",\"fingerprint\":\"{}\",\"added\":1}}]",
+            hex::encode(fp)
+        );
+        std::fs::write(&p, json).unwrap();
+        assert!(TrustStore::load(p).is_trusted(&fp));
     }
 }

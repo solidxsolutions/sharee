@@ -5,8 +5,8 @@ import { AppButton, Card, Icon, IconButton, SettingRow, SettingsGroup } from "wi
 
 export component SettingsPage inherits Rectangle {
     ScrollView {
-        viewport-width: self.visible-width;
-        viewport-height: content.preferred-height;
+        content-width: self.visible-width;
+        content-height: content.preferred-height;
         content := VerticalLayout {
             width: parent.visible-width;
             padding: 28px;
@@ -115,11 +115,6 @@ export component SettingsPage inherits Rectangle {
                         current-index <=> AppState.s-preferred-link;
                         selected => { AppState.settings-changed(); }
                     }
-                }
-                SettingRow {
-                    title: "Experimental: Wi-Fi Direct without leaving Wi-Fi";
-                    description: "Uses a peer-to-peer link that keeps your normal Wi-Fi. May require pairing.";
-                    Switch { checked <=> AppState.s-p2p; toggled => { AppState.settings-changed(); } }
                 }
                 SettingRow {
                     title: "Network port";

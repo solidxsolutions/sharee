@@ -37,8 +37,8 @@ export component AppButton inherits Rectangle {
         clicked => { if (root.enabled) { root.clicked(); } }
     }
     layout := HorizontalLayout {
-        padding-left: compact ? 10px : 14px;
-        padding-right: compact ? 10px : 14px;
+        padding-left: compact ? 8px : 14px;
+        padding-right: compact ? 8px : 14px;
         spacing: 6px;
         alignment: center;
         if root.icon != "" : Icon {

@@ -9,7 +9,7 @@ component Overlay inherits Rectangle {
 }
 
 component DialogCard inherits Card {
-    width: min(460px, parent.width - 40px);
+
     drop-shadow-blur: 30px;
     drop-shadow-color: #00000040;
     drop-shadow-offset-y: 10px;
@@ -19,6 +19,7 @@ export component IncomingDialog inherits Overlay {
     property <bool> trust: false;
     property <bool> code-ok: false;
     DialogCard {
+        width: min(460px, root.width - 40px);
         height: layout.preferred-height;
         layout := VerticalLayout {
             padding: 24px;
@@ -124,6 +125,7 @@ export component IncomingDialog inherits Overlay {
 
 export component TextDialog inherits Overlay {
     DialogCard {
+        width: min(460px, root.width - 40px);
         height: layout.preferred-height;
         layout := VerticalLayout {
             padding: 22px;
@@ -151,6 +153,7 @@ export component TextDialog inherits Overlay {
 
 export component ComposeDialog inherits Overlay {
     DialogCard {
+        width: min(460px, root.width - 40px);
         height: layout.preferred-height;
         layout := VerticalLayout {
             padding: 22px;
@@ -185,6 +188,7 @@ export component ComposeDialog inherits Overlay {
 
 export component ManualDialog inherits Overlay {
     DialogCard {
+        width: min(460px, root.width - 40px);
         height: layout.preferred-height;
         layout := VerticalLayout {
             padding: 22px;
@@ -219,6 +223,7 @@ export component ManualDialog inherits Overlay {
 
 export component InviteDialog inherits Overlay {
     DialogCard {
+        width: min(460px, root.width - 40px);
         height: layout.preferred-height;
         layout := VerticalLayout {
             padding: 22px;
