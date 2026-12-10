@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart' show Icon, Icons;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
+import '../core/platform.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/visual/controls.dart';
@@ -35,10 +36,10 @@ class NearbyPage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.xl,
+          padding: EdgeInsets.fromLTRB(
+            pageInset(context),
             AppSpace.l,
-            AppSpace.xl,
+            pageInset(context),
             0,
           ),
           child: PageHeader(
@@ -61,12 +62,12 @@ class NearbyPage extends StatelessWidget {
         ),
         if (state.banner.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              AppSpace.m,
-              AppSpace.xl,
-              0,
-            ),
+            padding: EdgeInsets.fromLTRB(
+            pageInset(context),
+            AppSpace.m,
+            pageInset(context),
+            0,
+          ),
             child: _WarningBanner(
               message: state.banner,
               showFix: state.bannerFix,
@@ -75,22 +76,22 @@ class NearbyPage extends StatelessWidget {
           ),
         if (state.staged case final StagedFiles staged)
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              AppSpace.l,
-              AppSpace.xl,
-              0,
-            ),
+            padding: EdgeInsets.fromLTRB(
+            pageInset(context),
+            AppSpace.l,
+            pageInset(context),
+            0,
+          ),
             child: _StagedBar(staged: staged),
           ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              AppSpace.l,
-              AppSpace.xl,
-              AppSpace.s,
-            ),
+            padding: EdgeInsets.fromLTRB(
+            pageInset(context),
+            AppSpace.l,
+            pageInset(context),
+            AppSpace.s,
+          ),
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               switchInCurve: Curves.easeOutCubic,
@@ -101,7 +102,7 @@ class NearbyPage extends StatelessWidget {
                       child: PageEmptyState(
                         title: 'No devices yet',
                         message:
-                            'Open Sharee on your other PC. It shows up here if '
+                            'Open Sharee on the other device. It shows up here if '
                             'it’s on the same Wi-Fi or cable, or close by with '
                             'Bluetooth on.',
                         visualSize: 180,
@@ -137,10 +138,15 @@ class NearbyPage extends StatelessWidget {
 
   static String _subtitleFor(int peers, bool staged) {
     if (peers == 0) {
-      return 'Looking for PCs running Sharee…';
+      return 'Looking for devices running Sharee…';
     }
     if (staged) {
       return 'Choose which device to send to';
+    }
+    if (onAndroid) {
+      return peers == 1
+          ? '1 device nearby. Tap it to send.'
+          : '$peers devices nearby. Tap one to send.';
     }
     return peers == 1
         ? '1 device nearby. Click it, or drop files here, to send.'
@@ -223,15 +229,7 @@ class _StagedBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     final AppState state = context.read<AppState>();
-    return Container(
-      padding: const EdgeInsets.fromLTRB(AppSpace.l, 10, 10, 10),
-      decoration: BoxDecoration(
-        color: palette.accentSoft,
-        borderRadius: BorderRadius.circular(AppRadius.m),
-        border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: <Widget>[
+    final List<Widget> label = <Widget>[
           Icon(Icons.attach_file_rounded, size: 18, color: palette.accentText),
           const SizedBox(width: 10),
           Expanded(
@@ -250,7 +248,7 @@ class _StagedBar extends StatelessWidget {
                 Text(
                   staged.count > 1
                       ? staged.names
-                      : 'Ready to send. Click a device below.',
+                      : 'Ready to send. Choose a device below.',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.secondary(context),
@@ -258,7 +256,8 @@ class _StagedBar extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: AppSpace.m),
+    ];
+    final List<Widget> more = <Widget>[
           PushButton(
             label: 'Add more',
             compact: true,
@@ -270,14 +269,37 @@ class _StagedBar extends StatelessWidget {
             compact: true,
             onPressed: () => unawaited(state.pickAndStage(folder: true)),
           ),
-          const SizedBox(width: 2),
-          IconCircleButton(
+    ];
+    final Widget close = IconCircleButton(
             icon: Icons.close_rounded,
             tooltip: 'Don’t send',
             onPressed: () => unawaited(state.clearStaged()),
-          ),
-        ],
+          );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(AppSpace.l, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: palette.accentSoft,
+        borderRadius: BorderRadius.circular(AppRadius.m),
+        border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
       ),
+      child: isNarrow(context)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(children: <Widget>[...label, close]),
+                const SizedBox(height: AppSpace.s),
+                Row(children: more),
+              ],
+            )
+          : Row(
+              children: <Widget>[
+                ...label,
+                const SizedBox(width: AppSpace.m),
+                ...more,
+                const SizedBox(width: 2),
+                close,
+              ],
+            ),
     );
   }
 }
@@ -418,12 +440,12 @@ class _RadioFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.xl,
-        AppSpace.s,
-        AppSpace.xl,
-        AppSpace.l,
-      ),
+      padding: EdgeInsets.fromLTRB(
+            pageInset(context),
+            AppSpace.s,
+            pageInset(context),
+            AppSpace.l,
+          ),
       child: Row(
         children: <Widget>[
           Icon(

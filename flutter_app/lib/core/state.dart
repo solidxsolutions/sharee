@@ -16,6 +16,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'android.dart';
 import 'bridge.dart';
 import 'engine_launcher.dart';
 import 'models.dart';
@@ -280,7 +281,7 @@ class AppState extends ChangeNotifier {
   int get page => _page;
 
   /// Human readable device name (falls back to the settings value).
-  String get deviceName => _device?.name ?? _settings?.deviceName ?? 'This PC';
+  String get deviceName => _device?.name ?? _settings?.deviceName ?? 'This device';
 
   /// Engine/UI version, shown in the settings footer.
   String get version => _device?.version ?? '0.1.0';
@@ -325,6 +326,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _connectOrLaunch() async {
+    if (Platform.isAndroid && !await EngineLauncher.launch()) {
+      _connectionError = EngineLauncher.error ?? 'The engine could not be started.';
+      _phase = _phase == EnginePhase.ready ? EnginePhase.ready : EnginePhase.failed;
+      notifyListeners();
+      return;
+    }
     BridgeConnectResult result = await _bridge.connect();
     if (!result.connected && !_bridge.isConnected) {
       final bool launched = await EngineLauncher.launch();
@@ -356,7 +363,13 @@ class AppState extends ChangeNotifier {
     } else {
       notifyListeners();
     }
+    if (Platform.isAndroid && !_sharesConnected) {
+      _sharesConnected = true;
+      await Android.listenForShares(stagePaths);
+    }
   }
+
+  bool _sharesConnected = false;
 
   /// The window is closing: without "keep running in the tray", the engine stops too.
   Future<void> onWindowClose() async {
@@ -417,7 +430,11 @@ class AppState extends ChangeNotifier {
         unawaited(NativeWindow.bringToFront());
       case BridgeQuitEvent():
         _quitting = true;
-        exit(0);
+        if (Platform.isAndroid) {
+          unawaited(SystemNavigator.pop()); // the service ends the rest
+        } else {
+          exit(0);
+        }
       case BridgeStateEvent():
         _connected = true;
         _phase = EnginePhase.ready;
@@ -555,21 +572,7 @@ class AppState extends ChangeNotifier {
       showToast('Demo mode — choose files once the engine is running');
       return;
     }
-    final BridgeReply reply = await _bridge.request(
-      'dialog.pick_files',
-      args: <String, Object?>{'folders': false, 'multiple': true},
-      timeout: const Duration(minutes: 10),
-    );
-    if (!reply.ok) {
-      if (reply.error != null) {
-        showToast(reply.error!, error: true);
-      }
-      return;
-    }
-    final List<String> paths = _stringList(reply.dataMap?['paths']);
-    if (paths.isEmpty) {
-      return;
-    }
+    final List<String> paths = await _pick();
     await sendPaths(peerId, paths);
   }
 
@@ -578,21 +581,7 @@ class AppState extends ChangeNotifier {
       showToast('Demo mode — choose a folder once the engine is running');
       return;
     }
-    final BridgeReply reply = await _bridge.request(
-      'dialog.pick_folder',
-      timeout: const Duration(minutes: 10),
-    );
-    if (!reply.ok) {
-      if (reply.error != null) {
-        showToast(reply.error!, error: true);
-      }
-      return;
-    }
-    final String path = jsonString(reply.dataMap?['path']);
-    if (path.isEmpty) {
-      return;
-    }
-    await sendPaths(peerId, <String>[path]);
+    await sendPaths(peerId, await _pick(folder: true));
   }
 
   /// Opens the file picker and queues the choice; the user then picks a device.
@@ -607,17 +596,28 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    await stagePaths(await _pick(folder: folder));
+  }
+
+  /// Asks the user for files or a folder; empty when they changed their mind.
+  Future<List<String>> _pick({bool folder = false}) async {
+    if (Platform.isAndroid) {
+      try {
+        return await Android.pick(folder: folder);
+      } on PlatformException catch (e) {
+        showToast(e.message ?? 'The files could not be opened.', error: true);
+        return const <String>[];
+      }
+    }
     final BridgeReply reply = await _command(
       folder ? 'dialog.pick_folder' : 'dialog.pick_files',
       args: folder ? null : <String, Object?>{'folders': false, 'multiple': true},
       timeout: const Duration(minutes: 10),
     );
     final String single = jsonString(reply.dataMap?['path']);
-    await stagePaths(
-      folder
-          ? <String>[if (single.isNotEmpty) single]
-          : _stringList(reply.dataMap?['paths']),
-    );
+    return folder
+        ? <String>[if (single.isNotEmpty) single]
+        : _stringList(reply.dataMap?['paths']);
   }
 
   /// Queues files (dropped on the window, or picked) for sending.

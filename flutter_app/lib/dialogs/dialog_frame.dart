@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Colors;
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/visual/glass.dart';
 
@@ -104,7 +105,7 @@ class DialogFrame extends StatelessWidget {
         ),
         Center(
           child: Padding(
-            padding: const EdgeInsets.all(AppSpace.xl),
+            padding: EdgeInsets.all(pageInset(context)),
             child: SingleChildScrollView(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxWidth),

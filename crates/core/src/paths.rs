@@ -35,7 +35,18 @@ impl AppPaths {
     }
 }
 
+static DOWNLOAD_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Where received files go by default, on systems where only the app's host knows
+/// (Android). Call once, before loading settings.
+pub fn set_default_download_dir(dir: PathBuf) {
+    let _ = DOWNLOAD_DIR.set(dir);
+}
+
 pub fn default_download_dir() -> PathBuf {
+    if let Some(dir) = DOWNLOAD_DIR.get() {
+        return dir.clone();
+    }
     dirs::download_dir()
         .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
         .unwrap_or_else(|| PathBuf::from("."))

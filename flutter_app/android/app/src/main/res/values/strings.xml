@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_service">Running in the background</string>
+    <string name="channel_requests">Incoming files</string>
+    <string name="channel_transfers">Finished transfers</string>
+    <string name="service_title">Nearby devices can send to this phone</string>
+    <string name="service_stop">Stop Sharee</string>
+</resources>

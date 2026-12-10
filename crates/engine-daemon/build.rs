@@ -23,7 +23,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/icon_render.rs");
 
     #[cfg(windows)]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon(ico.to_str().unwrap());
         res.set("FileDescription", "Sharee Engine");

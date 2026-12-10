@@ -247,8 +247,10 @@ fn query() -> Vec<LocalIf> {
                     ip: v4.ip,
                     prefix: u32::from(v4.netmask).count_ones() as u8,
                     mbps: 0,
-                    wired: false,
-                    wireless: false,
+                    wired: iface.name.starts_with("eth"),
+                    wireless: ["wl", "swlan", "ap", "p2p"]
+                        .iter()
+                        .any(|p| iface.name.starts_with(p)),
                 });
             }
         }

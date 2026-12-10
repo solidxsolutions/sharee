@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sharee_ui/app.dart';
+import 'package:sharee_ui/core/platform.dart';
 import 'package:sharee_ui/core/state.dart';
 
 Future<void> _font(String family, List<String> files) async {
@@ -120,6 +121,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Everyone').first);
     await shot(tester, 'small-dropdown');
+  });
+
+  testWidgets('phone', (WidgetTester tester) async {
+    onAndroid = true;
+    addTearDown(() => onAndroid = false);
+    final AppState state = await open(tester, const Size(393, 800), 1);
+    for (final (int, String) p in <(int, String)>[
+      (0, 'nearby'),
+      (1, 'transfers'),
+      (2, 'history'),
+      (3, 'settings'),
+    ]) {
+      state.setPage(p.$1);
+      await shot(tester, 'phone-${p.$2}');
+    }
+    state.setPage(0);
+    await state.pickAndStage();
+    await shot(tester, 'phone-staged');
   });
 
   testWidgets('empty', (WidgetTester tester) async {

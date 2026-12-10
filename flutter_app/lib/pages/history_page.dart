@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
+import '../core/platform.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/visual/controls.dart';
@@ -34,10 +35,10 @@ class HistoryPage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.xl,
+          padding: EdgeInsets.fromLTRB(
+            pageInset(context),
             AppSpace.l,
-            AppSpace.xl,
+            pageInset(context),
             0,
           ),
           child: PageHeader(
@@ -65,12 +66,12 @@ class HistoryPage extends StatelessWidget {
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              AppSpace.m,
-              AppSpace.xl,
-              AppSpace.xl,
-            ),
+            padding: EdgeInsets.fromLTRB(
+            pageInset(context),
+            AppSpace.m,
+            pageInset(context),
+            AppSpace.xl,
+          ),
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               switchInCurve: Curves.easeOutCubic,

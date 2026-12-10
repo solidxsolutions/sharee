@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Icon, Icons;
 
 import '../../core/models.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/visual/controls.dart';
 import '../../core/visual/glass.dart';
@@ -111,7 +112,7 @@ class TransferRow extends StatelessWidget {
       if (item.done && item.incoming && onOpen != null)
         IconCircleButton(
           icon: Icons.folder_open_rounded,
-          tooltip: 'Show in folder',
+          tooltip: onAndroid ? 'Open' : 'Show in folder',
           tint: palette.accent,
           onPressed: onOpen,
         ),
@@ -133,7 +134,9 @@ class TransferRow extends StatelessWidget {
     // Only running and paused transfers show a progress bar.
     final bool bar = item.active || item.paused;
     return SizedBox(
-      height: bar ? 88 : 68,
+      height: MediaQuery.textScalerOf(context).scale(
+        (bar ? 88 : 68) + (isNarrow(context) && item.detail.isNotEmpty ? 18 : 0),
+      ),
       child: GlassCard(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
@@ -165,7 +168,7 @@ class TransferRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (item.detail.isNotEmpty) ...<Widget>[
+                      if (item.detail.isNotEmpty && !isNarrow(context)) ...<Widget>[
                         const SizedBox(width: 8),
                         Text(
                           item.detail,
@@ -192,6 +195,13 @@ class TransferRow extends StatelessWidget {
                           : palette.textSecondary,
                     ),
                   ),
+                  if (item.detail.isNotEmpty && isNarrow(context))
+                    Text(
+                      item.detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.secondary(context).copyWith(fontSize: 12),
+                    ),
                   if (bar) const SizedBox(height: 8),
                   if (bar) AppProgressBar(
                     value: item.progress,

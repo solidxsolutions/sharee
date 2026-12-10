@@ -1,5 +1,5 @@
 name: sharee_ui
-description: "Sharee — fast, private, offline file sharing between Windows PCs. Flutter UI."
+description: "Sharee — fast, private, offline file sharing between Windows PCs and Android phones. Flutter UI."
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -11,8 +11,6 @@ dependencies:
     sdk: flutter
   material_ui: ^1.0.0
   cupertino_icons: ^1.0.8
-  # Rive runtime for vector/state-machine animations (prebuilt native lib).
-  rive: ^0.14.11
   # State management.
   provider: ^6.1.5
   # Dates and sizes in lists.
@@ -25,5 +23,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/rive/

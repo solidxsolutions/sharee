@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/models.dart';
+import 'core/platform.dart';
 import 'core/state.dart';
 import 'core/theme.dart';
 import 'core/visual/aurora.dart';
@@ -142,37 +143,111 @@ class _AppShellState extends State<AppShell> {
       openCompose: _openCompose,
       openManual: _openManual,
       confirm: _askConfirm,
-      child: Material(
-        type: MaterialType.transparency,
-        child: AuroraBackdrop(
-          child: Stack(
-            fit: StackFit.expand,
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.all(AppSpace.m),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    SizedBox(
-                      width: _sidebarWidth,
-                      child: _Sidebar(state: state),
-                    ),
-                    const SizedBox(width: AppSpace.l),
-                    Expanded(
-                      child: state.phase == EnginePhase.ready
-                          ? _PageArea(page: state.page)
-                          : _EngineScreen(state: state),
-                    ),
-                  ],
-                ),
+      child: PopScope(
+        canPop: state.page == 0 && !_overlayOpen(state),
+        onPopInvokedWithResult: (bool didPop, Object? _) {
+          if (!didPop) {
+            _back(state);
+          }
+        },
+        child: Material(
+          type: MaterialType.transparency,
+          child: AuroraBackdrop(
+            // Above the on-screen keyboard.
+            child: Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  isNarrow(context) ? _phoneLayout(state) : _wideLayout(state),
+                  _ToastOverlay(message: state.toast, error: state.toastError),
+                  for (final Widget dialog in _dialogOverlays(state)) dialog,
+                ],
               ),
-              _ToastOverlay(message: state.toast, error: state.toastError),
-              ..._dialogOverlays(state),
-            ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  Widget _content(AppState state) => state.phase == EnginePhase.ready
+      ? _PageArea(page: state.page)
+      : _EngineScreen(state: state);
+
+  /// The sidebar next to the page.
+  Widget _wideLayout(AppState state) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.m),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SizedBox(width: _sidebarWidth, child: _Sidebar(state: state)),
+            const SizedBox(width: AppSpace.l),
+            Expanded(child: _content(state)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The page above a bar with the four pages.
+  Widget _phoneLayout(AppState state) {
+    final bool typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return Column(
+      children: <Widget>[
+        Expanded(
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: <Widget>[
+                if (state.phase == EnginePhase.ready && state.page == 0)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      pageInset(context), AppSpace.m, pageInset(context), 0),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(child: _DeviceTile(state: state)),
+                        _ConnectionChip(state: state),
+                      ],
+                    ),
+                  ),
+                Expanded(child: _content(state)),
+              ],
+            ),
+          ),
+        ),
+        if (!typing) _BottomNav(state: state),
+      ],
+    );
+  }
+
+  bool _overlayOpen(AppState state) =>
+      _composeVisible ||
+      _manualVisible ||
+      _confirm != null ||
+      state.text != null ||
+      state.invite != null ||
+      state.incoming != null;
+
+  /// The back button: closes what is open, then goes to Nearby. Requests stay until
+  /// they are answered.
+  void _back(AppState state) {
+    if (state.incoming != null || state.invite != null) {
+      return;
+    }
+    if (state.text != null) {
+      state.closeText();
+    } else if (_confirm != null) {
+      setState(() => _confirm = null);
+    } else if (_manualVisible) {
+      _closeManual();
+    } else if (_composeVisible) {
+      _closeCompose();
+    } else {
+      state.setPage(0);
+    }
   }
 
   List<Widget> _dialogOverlays(AppState state) {
@@ -222,7 +297,7 @@ class _EngineScreen extends StatelessWidget {
     final bool failed = state.phase == EnginePhase.failed;
     return Center(
       child: SizedBox(
-        width: 320,
+        width: 300,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -314,7 +389,7 @@ class _Sidebar extends StatelessWidget {
           Container(height: 1, color: palette.separator),
           const SizedBox(height: AppSpace.m),
           Text(
-            'Who can send to this PC',
+            'Who can send to $thisDevice',
             style: AppText.caption(context).copyWith(
               fontWeight: FontWeight.w600,
               letterSpacing: 0.4,
@@ -393,18 +468,133 @@ class _BrandRow extends StatelessWidget {
             ],
           ),
         ),
-        if (state.demoMode)
-          const _StatusChip(
-            label: 'Demo',
-            tooltip: 'Sample data: the engine is not running.',
-          )
-        else if (state.phase == EnginePhase.ready && !state.connected)
-          _StatusChip(
-            label: 'Offline',
-            tooltip: 'Reconnecting to the Sharee engine. Click to retry now.',
-            onTap: state.reconnect,
-          ),
+        _ConnectionChip(state: state),
       ],
+    );
+  }
+}
+
+/// Warns when there is no engine behind the UI.
+class _ConnectionChip extends StatelessWidget {
+  const _ConnectionChip({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    if (state.demoMode) {
+      return const _StatusChip(
+        label: 'Demo',
+        tooltip: 'Sample data: the engine is not running.',
+      );
+    }
+    if (state.phase == EnginePhase.ready && !state.connected) {
+      return _StatusChip(
+        label: 'Offline',
+        tooltip: 'Reconnecting to the Sharee engine. Click to retry now.',
+        onTap: state.reconnect,
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}
+
+// ------------------------------------------------------------- phone navigation
+
+class _BottomNav extends StatelessWidget {
+  const _BottomNav({required this.state});
+
+  final AppState state;
+
+  static const List<(IconData, String)> _items = <(IconData, String)>[
+    (Icons.radar, 'Nearby'),
+    (Icons.swap_horiz, 'Transfers'),
+    (Icons.history, 'History'),
+    (Icons.settings, 'Settings'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.glassFillStrong,
+        border: Border(top: BorderSide(color: palette.separator)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < _items.length; i++)
+              Expanded(
+                child: Pressable(
+                  onTap: () => state.setPage(i),
+                  semanticLabel: _items[i].$2,
+                  semanticButton: true,
+                  builder: (BuildContext context, InteractionState _) =>
+                      _item(context, palette, i),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _item(BuildContext context, AppPalette palette, int i) {
+    final bool selected = state.page == i;
+    final int badge = i == 1 ? state.activeCount : 0;
+    return Container(
+      // Opaque to touch across its whole area.
+      color: Colors.transparent,
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              Icon(
+                _items[i].$1,
+                size: 23,
+                color: selected ? palette.accentText : palette.textSecondary,
+              ),
+              if (badge > 0)
+                Positioned(
+                  left: 14,
+                  top: -4,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 17),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: palette.accent,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                    ),
+                    child: Text(
+                      '$badge',
+                      textAlign: TextAlign.center,
+                      style: AppText.caption(context).copyWith(
+                        fontSize: 10,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            _items[i].$2,
+            maxLines: 1,
+            style: AppText.caption(context).copyWith(
+              color: selected ? palette.accentText : palette.textSecondary,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -712,7 +902,9 @@ class _ToastOverlay extends StatelessWidget {
     return Positioned(
       left: AppSpace.xl,
       right: AppSpace.xl,
-      bottom: AppSpace.xl,
+      bottom: isNarrow(context)
+          ? 76 + MediaQuery.viewPaddingOf(context).bottom
+          : AppSpace.xl,
       child: IgnorePointer(
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),

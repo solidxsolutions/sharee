@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sharee_ui/app.dart';
+import 'package:sharee_ui/core/platform.dart';
 import 'package:sharee_ui/core/state.dart';
 
 const List<Size> _sizes = <Size>[
@@ -100,6 +101,65 @@ void main() {
     await _demoState(tester, 1);
     await _pumpApp(tester, state);
     await _visitPages(tester, state);
+  });
+
+  for (final double textSize in <double>[1.0, 1.3]) {
+    testWidgets('every page and dialog fits a phone (text $textSize)', (
+      WidgetTester tester,
+    ) async {
+      onAndroid = true;
+      addTearDown(() => onAndroid = false);
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = textSize;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final AppState state = await _demoState(tester, 1);
+      await _pumpApp(tester, state);
+      expect(find.text('Nearby'), findsWidgets);
+      await _visitPages(tester, state);
+      for (final String tab in <String>['General', 'Receiving', 'Connection', 'Security', 'Advanced']) {
+        await tester.ensureVisible(find.text(tab).first);
+        await tester.tap(find.text(tab).first);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull, reason: 'settings tab $tab');
+      }
+      state.setPage(0);
+      await state.pickAndStage();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull, reason: 'staged files');
+      state.debugApplySnapshot(<String, dynamic>{
+        'incoming': <String, dynamic>{
+          'peer': 'Laptop',
+          'initials': 'L',
+          'title': 'Holiday photos (214 files)',
+          'detail': '1.8 GB  ·  214 files  ·  via LAN',
+          'names': 'IMG_0001.jpg, IMG_0002.jpg, IMG_0003.jpg',
+          'code': '123 456',
+          'need_code': true,
+        },
+      });
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull, reason: 'incoming dialog');
+      state.debugApplySnapshot(<String, dynamic>{
+        'invite': <String, dynamic>{'peer': 'Laptop'},
+      });
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull, reason: 'invite dialog');
+    });
+  }
+
+  testWidgets('the back button returns to Nearby', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final AppState state = await _demoState(tester, 1);
+    await _pumpApp(tester, state);
+    state.setPage(2);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(state.page, 0);
   });
 
   testWidgets('toast pill shows and auto-dismisses', (WidgetTester tester) async {

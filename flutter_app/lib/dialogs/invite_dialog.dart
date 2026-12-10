@@ -42,7 +42,7 @@ class InviteDialog extends StatelessWidget {
           DialogTitle(title: '${invite.peer} wants to send you files'),
           Text(
             'You\'re not on the same network, so the files come over a direct '
-            'Wi-Fi link. This PC leaves its current Wi-Fi during the transfer '
+            'Wi-Fi link. This device leaves its current Wi-Fi during the transfer '
             'and reconnects automatically afterwards. Accepting also accepts '
             'the files — there is no second question.',
             style: AppText.caption(context).copyWith(

@@ -66,7 +66,17 @@ pub fn initials(name: &str) -> String {
     out
 }
 
+static DEVICE_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The default device name, on systems where only the app's host knows (Android).
+pub fn set_default_device_name(name: String) {
+    let _ = DEVICE_NAME.set(name);
+}
+
 pub fn default_device_name() -> String {
+    if let Some(name) = DEVICE_NAME.get() {
+        return name.clone();
+    }
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .map(|n| {
@@ -118,15 +128,29 @@ pub fn free_space(path: &std::path::Path) -> Option<u64> {
     (ok != 0).then_some(avail)
 }
 
-#[cfg(not(windows))]
-pub fn free_space(_path: &std::path::Path) -> Option<u64> {
-    None
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // the field types differ between 32- and 64-bit
+pub fn free_space(path: &std::path::Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: an all-zero statvfs is valid, and `c` outlives the call.
+    unsafe {
+        let mut st: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(c.as_ptr(), &mut st) == 0).then(|| st.f_bavail as u64 * st.f_frsize as u64)
+    }
 }
 
 /// Total size of files under `paths`, counting stops once it reaches `limit`.
 pub fn total_size_up_to(paths: &[std::path::PathBuf], limit: u64) -> u64 {
     fn walk(p: &std::path::Path, acc: &mut u64, limit: u64) {
         if *acc >= limit {
+            return;
+        }
+        for file in crate::transfer::handles::folder(p).unwrap_or_default() {
+            walk(&p.join(file), acc, limit);
+        }
+        if let Some(h) = crate::transfer::handles::get(p) {
+            *acc += h.size;
             return;
         }
         match std::fs::metadata(p) {

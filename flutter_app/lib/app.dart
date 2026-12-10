@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/native_window.dart';
+import 'core/platform.dart';
 import 'core/state.dart';
 import 'core/theme.dart';
 import 'shell.dart';
@@ -90,6 +91,20 @@ class _ShareeAppState extends State<ShareeApp> with WidgetsBindingObserver {
       themeMode: themeMode,
       themeAnimationDuration: const Duration(milliseconds: 280),
       themeAnimationCurve: Curves.easeOutCubic,
+      builder: (BuildContext context, Widget? child) {
+        if (!onAndroid) {
+          return child!;
+        }
+        // Desktop sizes are a little small in the hand. The user's own text size
+        // still counts, up to what the rows have room for.
+        final double system = MediaQuery.textScalerOf(context).scale(1);
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear((system * 1.1).clamp(1.0, 1.4)),
+          ),
+          child: child!,
+        );
+      },
       home: const AppShell(),
     );
   }

@@ -1,12 +1,31 @@
-// Starts the Rust engine (sharee-engine.exe) when it is not running yet.
+// Starts the Rust engine when it is not running yet: sharee-engine.exe on Windows,
+// the app's background service on Android.
 
 import 'dart:io';
+
+import 'package:flutter/services.dart' show PlatformException;
+
+import 'android.dart';
+import 'bridge.dart';
 
 class EngineLauncher {
   const EngineLauncher._();
 
-  /// Starts the engine in the background. False when it is not installed.
+  /// Why the last [launch] failed, when that is known.
+  static String? error;
+
+  /// Starts the engine in the background. False when that is not possible.
   static Future<bool> launch() async {
+    if (Platform.isAndroid) {
+      try {
+        BridgeClient.configDir = await Android.start();
+        error = null;
+        return true;
+      } on PlatformException catch (e) {
+        error = e.message;
+        return false;
+      }
+    }
     final String? exe = _find();
     if (exe == null) {
       return false;

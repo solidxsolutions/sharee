@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Received files -->
+    <external-path name="storage" path="." />
+    <!-- "Open logs" -->
+    <files-path name="logs" path="engine/logs/" />
+</paths>

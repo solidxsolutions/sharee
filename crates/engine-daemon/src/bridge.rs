@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use sharee_core::settings::Settings;
-use sharee_platform_win as win;
+use crate::platform as win;
 
 use crate::app::App;
 use crate::dialogs;
@@ -531,6 +531,9 @@ async fn handle_command(app: &Arc<App>, request: &Request) -> Result<Value, Stri
         "transfers.open" => {
             let id = transfer_id(args)?;
             if let Some(path) = app.row(id).and_then(|r| r.paths.first().cloned()) {
+                #[cfg(target_os = "android")]
+                win::shell_open(&path.display().to_string());
+                #[cfg(windows)]
                 win::show_in_folder(&path);
                 Ok(json!({ "opened": path.display().to_string() }))
             } else {
@@ -568,7 +571,7 @@ async fn handle_command(app: &Arc<App>, request: &Request) -> Result<Value, Stri
             let paths: Vec<String> = entry
                 .paths
                 .iter()
-                .filter(|p| Path::new(p).exists())
+                .filter(|p| sharee_core::transfer::handles::exists(Path::new(p)))
                 .cloned()
                 .collect();
             if paths.is_empty() {

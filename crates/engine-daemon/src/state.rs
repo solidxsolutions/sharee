@@ -20,7 +20,7 @@ use sharee_core::settings::{
 use sharee_core::util::{format_bytes, format_eta, format_speed, initials};
 use sharee_core::{DeviceId, Engine, Settings, TransferId};
 
-use sharee_platform_win::firewall::FirewallStatus;
+use crate::platform::firewall::FirewallStatus;
 
 /// The protocol's `version` fields: the daemon package version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -325,7 +325,7 @@ pub fn history_json(engine: &Engine) -> Vec<Value> {
             let exists = e
                 .paths
                 .first()
-                .map(|p| Path::new(p).exists())
+                .map(|p| sharee_core::transfer::handles::exists(Path::new(p)))
                 .unwrap_or(false);
             let status = if e.ok {
                 format!("via {}", e.link)

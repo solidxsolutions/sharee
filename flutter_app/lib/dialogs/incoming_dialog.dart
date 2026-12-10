@@ -242,7 +242,7 @@ class _VerificationSection extends StatelessWidget {
         const SizedBox(height: 6),
         if (needCode)
           _CheckRow(
-            label: 'The same code is shown on the sending PC',
+            label: 'The same code is shown on the sending device',
             value: codeOk,
             onChanged: onCodeOkChanged,
           ),

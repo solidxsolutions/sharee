@@ -88,7 +88,7 @@ class PeerCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.m),
           SizedBox(
-            height: 22,
+            height: MediaQuery.textScalerOf(context).scale(22),
             // One line; a tag that doesn't fit is left out.
             child: Wrap(
               clipBehavior: Clip.hardEdge,

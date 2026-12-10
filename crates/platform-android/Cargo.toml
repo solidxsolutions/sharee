@@ -1,0 +1,16 @@
+[package]
+name = "sharee-platform-android"
+description = "Android pieces of Sharee: notifications, Bluetooth LE and Wi-Fi Direct, through the Kotlin service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+sharee-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+hex.workspace = true

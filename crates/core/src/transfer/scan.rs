@@ -33,14 +33,20 @@ pub fn scan_sources(paths: &[PathBuf]) -> io::Result<Vec<SourceItem>> {
     let mut out = Vec::new();
     let mut top_names: HashSet<String> = HashSet::new();
     for p in paths {
-        let md = std::fs::metadata(p)?;
+        let handle = crate::transfer::handles::get(p);
+        let folder = crate::transfer::handles::folder(p);
+        let md = match handle.is_some() || folder.is_some() {
+            true => None,
+            false => Some(std::fs::metadata(p)?),
+        };
+        let is_file = folder.is_none() && md.as_ref().map(|m| m.is_file()).unwrap_or(true);
         let mut top = name_of(p);
         if !top_names.insert(top.to_lowercase()) {
             let base = top.clone();
             let mut i = 2;
             loop {
                 top = match base.rsplit_once('.') {
-                    Some((s, e)) if md.is_file() && !s.is_empty() => format!("{s} ({i}).{e}"),
+                    Some((s, e)) if is_file && !s.is_empty() => format!("{s} ({i}).{e}"),
                     _ => format!("{base} ({i})"),
                 };
                 if top_names.insert(top.to_lowercase()) {
@@ -49,7 +55,9 @@ pub fn scan_sources(paths: &[PathBuf]) -> io::Result<Vec<SourceItem>> {
                 i += 1;
             }
         }
-        if md.is_dir() {
+        if let Some(files) = folder {
+            handle_folder(p, &top, &files, &mut out);
+        } else if md.as_ref().map(|m| m.is_dir()).unwrap_or(false) {
             walk(p, &top, &mut out)?;
         } else {
             out.push(SourceItem {
@@ -57,8 +65,16 @@ pub fn scan_sources(paths: &[PathBuf]) -> io::Result<Vec<SourceItem>> {
                 offer: OfferItem {
                     path: top,
                     kind: ItemKind::File,
-                    size: md.len(),
-                    mtime: mtime_of(&md),
+                    size: handle
+                        .as_ref()
+                        .map(|h| h.size)
+                        .or(md.as_ref().map(|m| m.len()))
+                        .unwrap_or(0),
+                    mtime: handle
+                        .as_ref()
+                        .map(|h| h.mtime)
+                        .or(md.as_ref().map(mtime_of))
+                        .unwrap_or(0),
                 },
             });
         }
@@ -66,16 +82,44 @@ pub fn scan_sources(paths: &[PathBuf]) -> io::Result<Vec<SourceItem>> {
     Ok(out)
 }
 
-fn walk(dir: &Path, rel: &str, out: &mut Vec<SourceItem>) -> io::Result<()> {
-    out.push(SourceItem {
-        abs: dir.to_path_buf(),
+fn dir_item(abs: &Path, rel: &str) -> SourceItem {
+    SourceItem {
+        abs: abs.to_path_buf(),
         offer: OfferItem {
             path: rel.to_string(),
             kind: ItemKind::Dir,
             size: 0,
             mtime: 0,
         },
-    });
+    }
+}
+
+/// A folder of open handles (`handles::register_folder`).
+fn handle_folder(root: &Path, top: &str, files: &[String], out: &mut Vec<SourceItem>) {
+    out.push(dir_item(root, top));
+    let mut dirs: HashSet<String> = HashSet::new();
+    for file in files {
+        let abs = root.join(file);
+        let Some(h) = crate::transfer::handles::get(&abs) else { continue };
+        for (i, _) in file.match_indices('/') {
+            if dirs.insert(file[..i].to_string()) {
+                out.push(dir_item(&root.join(&file[..i]), &format!("{top}/{}", &file[..i])));
+            }
+        }
+        out.push(SourceItem {
+            abs,
+            offer: OfferItem {
+                path: format!("{top}/{file}"),
+                kind: ItemKind::File,
+                size: h.size,
+                mtime: h.mtime,
+            },
+        });
+    }
+}
+
+fn walk(dir: &Path, rel: &str, out: &mut Vec<SourceItem>) -> io::Result<()> {
+    out.push(dir_item(dir, rel));
     let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {

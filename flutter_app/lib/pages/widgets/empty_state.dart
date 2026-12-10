@@ -1,7 +1,7 @@
 // Shared empty-state block for the three main pages.
 //
 // Every page shows the same shape when it has nothing to list: an optional
-// bounded Rive hero (max 1 per page), an optional custom visual (the Nearby
+// icon, an optional custom visual (the Nearby
 // radar), a title and a short two-line explanation. The block shrinks its art
 // on short windows and scrolls rather than overflowing, so it is safe at any
 // window size and in both light and dark appearance.
@@ -9,7 +9,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../../core/theme.dart';
-import '../../core/visual/rive_hero.dart';
 
 /// A centred, scroll-safe empty state.
 ///
@@ -17,7 +16,7 @@ import '../../core/visual/rive_hero.dart';
 /// PageEmptyState(
 ///   title: 'No history',
 ///   message: 'Transfers you send and receive appear here.',
-///   heroAsset: RiveAssets.liquidDownload,
+///   icon: Icons.history,
 /// )
 /// ```
 class PageEmptyState extends StatelessWidget {
@@ -27,11 +26,6 @@ class PageEmptyState extends StatelessWidget {
     required this.title,
     required this.message,
     this.icon,
-    this.heroAsset,
-    this.heroArtboard,
-    this.heroAnimation,
-    this.heroStateMachine,
-    this.heroSize = 112,
     this.visual,
     this.visualSize = 190,
   });
@@ -45,22 +39,7 @@ class PageEmptyState extends StatelessWidget {
   /// Simple icon shown in a soft disc.
   final IconData? icon;
 
-  /// Rive asset key for the decorative hero; omitted when there is none.
-  final String? heroAsset;
-
-  /// Optional Rive artboard for the hero (defaults to the file's artboard).
-  final String? heroArtboard;
-
-  /// Optional Rive timeline/animation for the hero.
-  final String? heroAnimation;
-
-  /// Optional Rive state machine for the hero.
-  final String? heroStateMachine;
-
-  /// Requested square hero size; shrinks on short windows.
-  final double heroSize;
-
-  /// Optional custom visual below the hero (the Nearby radar).
+  /// Optional custom visual (the Nearby radar).
   final Widget? visual;
 
   /// Requested square size for [visual]; shrinks on short windows.
@@ -76,9 +55,7 @@ class PageEmptyState extends StatelessWidget {
             ? maxHeight
             : 520;
         final bool compact = availableHeight < 400;
-        final double effectiveHero = compact ? heroSize * 0.68 : heroSize;
         final double effectiveVisual = compact ? visualSize * 0.72 : visualSize;
-        final String? hero = heroAsset;
         final Widget? custom = visual;
 
         final Widget content = Column(
@@ -97,25 +74,13 @@ class PageEmptyState extends StatelessWidget {
               ),
               const SizedBox(height: AppSpace.l),
             ],
-            if (hero != null)
-              SizedBox(
-                width: effectiveHero,
-                height: effectiveHero,
-                child: RiveHero(
-                  asset: hero,
-                  size: effectiveHero,
-                  artboardName: heroArtboard,
-                  animationName: heroAnimation,
-                  stateMachineName: heroStateMachine,
-                ),
-              ),
             if (custom != null)
               SizedBox(
                 width: effectiveVisual,
                 height: effectiveVisual,
                 child: custom,
               ),
-            if (hero != null || custom != null)
+            if (custom != null)
               const SizedBox(height: AppSpace.m),
             Text(
               title,

@@ -25,6 +25,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Icons, Tooltip;
 
+import '../platform.dart';
 import '../theme.dart';
 import 'glass.dart';
 
@@ -252,6 +253,17 @@ class PageHeader extends StatelessWidget {
       return titleBlock;
     }
 
+    if (isNarrow(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          titleBlock,
+          const SizedBox(height: AppSpace.m),
+          Wrap(spacing: AppSpace.s, runSpacing: AppSpace.s, children: actions),
+        ],
+      );
+    }
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
@@ -367,7 +379,7 @@ class _PushButtonSurface extends StatelessWidget {
     final double hover = state.hover;
     final double press = state.pressed;
 
-    final double height = compact ? 28.0 : 34.0;
+    final double height = touch(compact ? 28.0 : 34.0);
     final double horizontalPadding = compact ? 11.0 : 15.0;
     final double fontSize = compact ? 12.0 : 13.0;
 
@@ -524,8 +536,8 @@ class IconCircleButton extends StatelessWidget {
           return Transform.scale(
             scale: 1.0 - 0.03 * state.pressed,
             child: Container(
-              width: size,
-              height: size,
+              width: touch(size),
+              height: touch(size),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: fill,

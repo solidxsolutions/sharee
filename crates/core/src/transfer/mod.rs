@@ -2,6 +2,7 @@
 
 pub mod bitmap;
 pub mod fileio;
+pub mod handles;
 pub mod ratelimit;
 pub(crate) mod receiver;
 pub mod sanitize;

@@ -70,6 +70,9 @@ struct SendCtx {
 const KEEPALIVE: Duration = Duration::from_secs(10);
 
 fn open_for_read(path: &std::path::Path) -> std::io::Result<File> {
+    if let Some(h) = crate::transfer::handles::get(path) {
+        return h.file.try_clone();
+    }
     let mut o = std::fs::OpenOptions::new();
     o.read(true);
     #[cfg(windows)]

@@ -124,7 +124,7 @@ class DeviceInfo {
 
   factory DeviceInfo.fromJson(Map<String, dynamic> json) {
     return DeviceInfo(
-      name: jsonString(json['name'], 'This PC'),
+      name: jsonString(json['name'], 'This device'),
       id: jsonString(json['id']),
       fingerprint: jsonString(json['fingerprint']),
       port: jsonInt(json['port'], 47798),
@@ -480,7 +480,7 @@ class SettingsModel {
 
   factory SettingsModel.fromJson(Map<String, dynamic> json) {
     return SettingsModel(
-      deviceName: jsonString(json['device_name'], 'This PC'),
+      deviceName: jsonString(json['device_name'], 'This device'),
       receiveMode: jsonInt(json['receive_mode'], receiveEveryone)
           .clamp(0, receiveModeLabels.length - 1),
       receiveDetail: jsonString(json['receive_detail']),
@@ -517,7 +517,7 @@ class SettingsModel {
 
   /// Sensible factory defaults; used by demo mode and "Reset all settings".
   factory SettingsModel.defaults() => const SettingsModel(
-        deviceName: 'This PC',
+        deviceName: 'This device',
         receiveMode: receiveEveryone,
         receiveDetail: 'Anyone on the network can send',
         saveDir: '',

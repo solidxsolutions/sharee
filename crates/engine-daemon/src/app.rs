@@ -20,7 +20,7 @@ use sharee_core::settings::ReceiveMode;
 use sharee_core::util::{format_bytes, format_speed, total_size_up_to};
 use sharee_core::{DeviceId, Engine, LinkKind, Route, TransferId, TransferState};
 
-use sharee_platform_win as win;
+use crate::platform as win;
 
 use crate::bridge::BridgeHub;
 use crate::dialogs;
@@ -176,6 +176,14 @@ impl App {
             self.hub.push_event(json!({ "event": "show", "data": {} }));
             return;
         }
+        #[cfg(target_os = "android")]
+        win::show_app();
+        #[cfg(windows)]
+        self.launch_window();
+    }
+
+    #[cfg(windows)]
+    fn launch_window(&self) {
         let Some(ui) = ui_exe(&self.exe) else {
             tracing::warn!("sharee_ui.exe was not found next to {}", self.exe.display());
             return;
@@ -195,7 +203,7 @@ impl App {
         {
             let mut st = self.st.lock();
             for p in paths {
-                if p.exists() && !st.staged.contains(&p) {
+                if sharee_core::transfer::handles::exists(&p) && !st.staged.contains(&p) {
                     st.staged.push(p);
                 }
             }
@@ -259,7 +267,15 @@ impl App {
         }
     }
 
+    /// Asks the service to start a fresh engine (new identity, new port).
+    #[cfg(target_os = "android")]
+    pub fn restart(&self) {
+        self.restarting.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.shutdown.cancel();
+    }
+
     /// Starts a fresh engine process and quits this one (new identity, new port).
+    #[cfg(windows)]
     pub fn restart(&self) {
         let root = self.engine.paths().root.clone();
         let spawned = std::process::Command::new(&self.exe)
@@ -407,6 +423,8 @@ impl App {
         let avg = format_speed(res.moved_bytes as f64 / res.duration_secs.max(0.001));
         match (res.incoming, res.state) {
             (true, TransferState::Done) => {
+                #[cfg(target_os = "android")]
+                win::files_received(&res.paths);
                 if !res.paths.is_empty() {
                     self.notify_with_action(
                         &format!("fin-{}", res.id),
@@ -577,6 +595,7 @@ impl App {
                 }
             }
             "invite" => self.respond_invite(rest == "yes"),
+            "quit" => self.shutdown.cancel(),
             "show" => {
                 if rest.is_empty() {
                     self.show_ui();
@@ -589,6 +608,10 @@ impl App {
                         .find(|r| r.id == id)
                         .and_then(|r| r.paths.first().cloned());
                     if let Some(p) = path {
+                        // A phone has no useful "show in folder": open the file.
+                        #[cfg(target_os = "android")]
+                        win::shell_open(&p.display().to_string());
+                        #[cfg(windows)]
                         win::show_in_folder(&p);
                     }
                 }
@@ -636,7 +659,7 @@ impl App {
             trust,
             save_dir: None,
         };
-        if accept && req.ask_save_location && req.file_count > 0 {
+        if cfg!(windows) && accept && req.ask_save_location && req.file_count > 0 {
             let start = self.engine.settings().save_dir;
             match dialogs::pick_folder("Save the files to", Some(start)).await {
                 Some(dir) => decision.save_dir = Some(dir),
@@ -787,7 +810,7 @@ impl App {
             .paths
             .first()
             .map(PathBuf::from)
-            .filter(|p| p.exists())
+            .filter(|p| sharee_core::transfer::handles::exists(p))
     }
 
     // ---------------------------------------------------------------- settings
@@ -877,7 +900,7 @@ impl App {
                 title,
                 body,
                 launch,
-                &[("Show in folder", launch)],
+                &[(if cfg!(windows) { "Show in folder" } else { "Open" }, launch)],
                 settings.notification_sound,
             );
         }
@@ -892,6 +915,7 @@ impl App {
     }
 }
 
+#[cfg(windows)]
 /// The window program: next to the engine when installed, in the Flutter build folder
 /// when running from the source tree.
 fn ui_exe(engine: &std::path::Path) -> Option<PathBuf> {

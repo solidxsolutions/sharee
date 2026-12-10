@@ -118,6 +118,9 @@ class BridgeClient {
   // Reconnect backoff: 1s, 2s, then 4s forever (it is a local connection).
   static const Duration _maxBackoff = Duration(seconds: 4);
 
+  /// Where the engine keeps bridge.json, when it is not the usual place (Android).
+  static String configDir = '';
+
   /// Stream of daemon events plus connection changes.
   Stream<BridgeEvent> get events => _events.stream;
 
@@ -426,7 +429,8 @@ class BridgeClient {
 
   File? _bridgeFile() {
     final Map<String, String> env = Platform.environment;
-    final String custom = env['SHAREE_CONFIG_DIR'] ?? '';
+    final String custom =
+        configDir.isNotEmpty ? configDir : env['SHAREE_CONFIG_DIR'] ?? '';
     if (custom.isNotEmpty) {
       return File('$custom${Platform.pathSeparator}bridge.json');
     }

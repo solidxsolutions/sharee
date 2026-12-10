@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Icon, Icons;
 
 import '../../core/models.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/visual/controls.dart';
 
@@ -96,7 +97,7 @@ class _HistoryRowState extends State<HistoryRow> {
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    _meta(item),
+                    isNarrow(context) ? '${_meta(item)}  ·  ${item.when}' : _meta(item),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppText.caption(context)
@@ -106,7 +107,7 @@ class _HistoryRowState extends State<HistoryRow> {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
+            if (!isNarrow(context)) Text(
               item.when,
               maxLines: 1,
               style: AppText.caption(context)
@@ -123,7 +124,7 @@ class _HistoryRowState extends State<HistoryRow> {
                     size: 28,
                     onPressed: widget.onOpen,
                   ),
-                if (item.canOpen && widget.onShow != null) ...<Widget>[
+                if (item.canOpen && widget.onShow != null && !onAndroid) ...<Widget>[
                   const SizedBox(width: 2),
                   IconCircleButton(
                     icon: Icons.folder_open_rounded,

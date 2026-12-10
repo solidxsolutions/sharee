@@ -80,7 +80,7 @@ class _ManualDialogState extends State<ManualDialog> {
         children: <Widget>[
           const DialogTitle(title: 'Add a device by address'),
           Text(
-            "Enter the other PC's IP address (Settings › General on that PC), "
+            "Enter the other device's IP address (Settings › General there), "
             'e.g. 192.168.1.20 or 192.168.1.20:47800.',
             style: AppText.caption(context).copyWith(
               fontSize: 11,

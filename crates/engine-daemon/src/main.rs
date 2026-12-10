@@ -13,60 +13,19 @@
 // No console window: the engine starts at sign-in and from the UI.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod app;
-mod bridge;
-mod dialogs;
-mod state;
-#[cfg(windows)]
-mod tray;
-
-#[cfg(test)]
-mod tests;
-
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use anyhow::Result;
 use serde::Deserialize;
 
 use sharee_core::{AppPaths, Engine, Settings, StartOptions};
+use sharee_engine::app::App;
+use sharee_engine::bridge::{self, BridgeHub};
+#[cfg(windows)]
+use sharee_engine::tray;
+use sharee_engine::{init_logging, state};
 use sharee_platform_win as win;
 
-use app::App;
-use bridge::BridgeHub;
-
-static SET_LEVEL: OnceLock<Box<dyn Fn(&str) + Send + Sync>> = OnceLock::new();
-
-/// Changes the log level at runtime (Settings - Log detail).
-pub fn set_log_level(level: &str) {
-    if let Some(f) = SET_LEVEL.get() {
-        f(level);
-    }
-}
-
-fn init_logging(paths: &AppPaths, level: &str) -> tracing_appender::non_blocking::WorkerGuard {
-    use tracing_subscriber::prelude::*;
-    use tracing_subscriber::{fmt, reload, EnvFilter};
-    let _ = std::fs::create_dir_all(paths.logs());
-    let file = tracing_appender::rolling::daily(paths.logs(), "sharee.log");
-    let (writer, guard) = tracing_appender::non_blocking(file);
-    let make_filter = |l: &str| EnvFilter::new(format!("{l},rustls=warn,tokio=warn"));
-    let (filter, handle) = reload::Layer::new(make_filter(level));
-    tracing_subscriber::registry()
-        .with(filter)
-        .with(
-            fmt::layer()
-                .with_writer(writer)
-                .with_ansi(false)
-                .with_target(false),
-        )
-        .with(fmt::layer().with_target(false))
-        .init();
-    let _ = SET_LEVEL.set(Box::new(move |l| {
-        let _ = handle.modify(|f| *f = make_filter(l));
-    }));
-    guard
-}
 
 #[derive(Default, Debug)]
 struct Args {

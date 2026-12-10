@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart'
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
+import '../core/platform.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/visual/controls.dart';
@@ -70,10 +71,10 @@ class _SettingsPageState extends State<SettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.xl,
+          padding: EdgeInsets.fromLTRB(
+            pageInset(context),
             AppSpace.l,
-            AppSpace.xl,
+            pageInset(context),
             AppSpace.l,
           ),
           child: Column(
@@ -95,12 +96,12 @@ class _SettingsPageState extends State<SettingsPage> {
         Expanded(
           child: SingleChildScrollView(
             controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              2,
-              AppSpace.xl,
-              AppSpace.xl,
-            ),
+            padding: EdgeInsets.fromLTRB(
+            pageInset(context),
+            2,
+            pageInset(context),
+            AppSpace.xl,
+          ),
             child: Align(
               alignment: Alignment.topLeft,
               child: ConstrainedBox(
@@ -167,7 +168,7 @@ class _SettingsPageState extends State<SettingsPage> {
       rows: <Widget>[
         _SettingsRow(
           title: 'Device name',
-          description: 'How this PC appears to others.',
+          description: 'How $thisDevice appears to others.',
           trailing: <Widget>[
             _DeviceNameField(
               value: settings.deviceName,
@@ -194,7 +195,7 @@ class _SettingsPageState extends State<SettingsPage> {
         if (device != null && device.address.isNotEmpty)
           _SettingsRow(
             title: 'Address',
-            description: '${device.address}  ·  for “Add by IP” on another PC',
+            description: '${device.address}  ·  for “Add by IP” on another device',
             trailing: <Widget>[
               PushButton(
                 label: 'Copy',
@@ -232,7 +233,8 @@ class _SettingsPageState extends State<SettingsPage> {
           title: 'Save files to',
           description: settings.saveDir,
           trailing: <Widget>[
-            PushButton(
+            if (!onAndroid)
+              PushButton(
               label: 'Change…',
               compact: true,
               onPressed: () => state.chooseSaveDir(),
@@ -255,7 +257,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        _SettingsRow(
+        if (!onAndroid)
+          _SettingsRow(
           title: 'Ask where to save each time',
           trailing: <Widget>[
             AppToggle(
@@ -265,7 +268,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        _SettingsRow(
+        if (!onAndroid)
+          _SettingsRow(
           title: 'Open the folder when a transfer finishes',
           trailing: <Widget>[
             AppToggle(
@@ -312,7 +316,7 @@ class _SettingsPageState extends State<SettingsPage> {
       rows: <Widget>[
         _SettingsRow(
           title: 'Wi-Fi and Ethernet (same network)',
-          description: 'Fastest. Finds PCs on the same router or cable.',
+          description: 'Fastest. Finds devices on the same router or cable.',
           trailing: <Widget>[
             AppToggle(
               value: settings.lanEnabled,
@@ -324,7 +328,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _SettingsRow(
           title: 'Bluetooth discovery',
           description:
-              'Find nearby PCs even without a shared network. Files themselves '
+              'Find nearby devices even without a shared network. Files themselves '
               'always go over Wi-Fi or Ethernet.',
           trailing: <Widget>[
             AppToggle(
@@ -338,7 +342,7 @@ class _SettingsPageState extends State<SettingsPage> {
           title: 'Wi-Fi Direct (no-router mode)',
           description:
               'Creates a direct Wi-Fi link when there is no shared network. '
-              'The receiving PC briefly leaves its Wi-Fi.',
+              'The receiving device briefly leaves its Wi-Fi.',
           trailing: <Widget>[
             AppToggle(
               value: settings.wifiDirectEnabled,
@@ -476,7 +480,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-      _SettingsRow(
+      if (!onAndroid)
+        _SettingsRow(
         title: 'Firewall',
         description: settings.firewallStatus,
         trailing: settings.firewallOk
@@ -493,7 +498,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _SettingsRow(
         title: "Reset this device's identity",
         description:
-            'Creates a new key. Other PCs will see this as a new device. '
+            'Creates a new key. Others will see this as a new device. '
             'Restarts Sharee.',
         trailing: <Widget>[
           PushButton(
@@ -503,7 +508,7 @@ class _SettingsPageState extends State<SettingsPage> {
             onPressed: () => UiActions.of(context).confirm(
               title: 'Reset this device’s identity?',
               message:
-                  'Other PCs will see this one as a new device and ask again '
+                  'Others will see this one as a new device and ask again '
                   'before accepting files. Running transfers stop.',
               action: 'Reset identity',
               onConfirm: () => unawaited(state.regenerateIdentity()),
@@ -571,7 +576,9 @@ class _SettingsPageState extends State<SettingsPage> {
       title: 'General',
       rows: <Widget>[
         _SettingsRow(
-          title: 'Start Sharee when I sign in',
+          title: onAndroid
+              ? 'Start Sharee when the phone starts'
+              : 'Start Sharee when I sign in',
           trailing: <Widget>[
             AppToggle(
               value: settings.launchAtStartup,
@@ -580,7 +587,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        _SettingsRow(
+        if (!onAndroid)
+          _SettingsRow(
           title: 'Start minimized to the tray',
           trailing: <Widget>[
             AppToggle(
@@ -591,9 +599,12 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
         _SettingsRow(
-          title: 'Closing the window keeps Sharee running',
-          description:
-              'Stay visible to nearby devices from the system tray.',
+          title: onAndroid
+              ? 'Keep running when the app is closed'
+              : 'Closing the window keeps Sharee running',
+          description: onAndroid
+              ? 'Nearby devices can still send to this phone.'
+              : 'Stay visible to nearby devices from the system tray.',
           trailing: <Widget>[
             AppToggle(
               value: settings.closeToTray,
@@ -602,7 +613,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        _SettingsRow(
+        if (!onAndroid)
+          _SettingsRow(
           title: '“Send with Sharee” in the Explorer right-click menu',
           trailing: <Widget>[
             AppToggle(
@@ -942,7 +954,8 @@ class _SettingsRow extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool narrow = constraints.maxWidth < 430;
+        final bool narrow = constraints.maxWidth < 430 &&
+            !(trailing.length == 1 && trailing.first is AppToggle);
         final EdgeInsets padding = const EdgeInsets.symmetric(
           horizontal: AppSpace.l,
           vertical: 12,
@@ -1096,9 +1109,10 @@ class _DeviceNameFieldState extends State<_DeviceNameField> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        SizedBox(
+        Flexible(
+          child: SizedBox(
           width: 200,
-          height: 30,
+          height: touch(30),
           child: _Well(
             focused: _focusNode.hasFocus,
             child: TextField(
@@ -1118,6 +1132,7 @@ class _DeviceNameFieldState extends State<_DeviceNameField> {
               onSubmitted: (String value) => _commit(showHint: true),
             ),
           ),
+        ),
         ),
         const SizedBox(width: AppSpace.s),
         PushButton(
@@ -1227,7 +1242,7 @@ class _NumberFieldState extends State<_NumberField> {
       children: <Widget>[
         SizedBox(
           width: widget.width,
-          height: 30,
+          height: touch(30),
           child: _Well(
             focused: _focusNode.hasFocus,
             child: Row(
@@ -1320,7 +1335,7 @@ class _SettingsFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     return Text(
-      'Sharee $version — fast, private, offline file sharing between PCs.',
+      'Sharee $version — fast, private, offline file sharing.',
       textAlign: TextAlign.center,
       style: AppText.caption(context).copyWith(
         fontSize: 11,

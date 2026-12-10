@@ -7,7 +7,7 @@ use sharee_core::settings::{
     Compression, ConflictPolicy, PreferredLink, ReceiveMode, Theme as ThemeSetting,
 };
 use sharee_core::{DeviceId, Settings};
-use sharee_platform_win::firewall::FirewallStatus;
+use crate::platform::firewall::FirewallStatus;
 
 use crate::state::{
     apply_setting, firewall_banner, firewall_status, incoming_json, mode_from, mode_index,

@@ -114,12 +114,22 @@ impl Announce {
     }
 }
 
+/// False for a phone's mobile-data and VPN links: nothing nearby is on those.
+fn is_local_network(name: &str) -> bool {
+    if !cfg!(target_os = "android") {
+        return true;
+    }
+    ["wlan", "swlan", "ap", "p2p", "eth", "usb", "rndis", "bt-pan"]
+        .iter()
+        .any(|p| name.starts_with(p))
+}
+
 /// IPv4 interfaces worth announcing on: (address, broadcast address).
 pub fn ipv4_interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
     let mut out = Vec::new();
     if let Ok(list) = if_addrs::get_if_addrs() {
         for iface in list {
-            if iface.is_loopback() {
+            if iface.is_loopback() || !is_local_network(&iface.name) {
                 continue;
             }
             if let if_addrs::IfAddr::V4(v4) = iface.addr {
