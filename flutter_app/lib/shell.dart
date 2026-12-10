@@ -1,0 +1,786 @@
+// The application shell: aurora backdrop, floating glass sidebar, page area,
+// dialog overlays and the toast pill.
+//
+// The sidebar is the app's navigation (Nearby / Transfers / History / Settings),
+// the quick "Visible to" switch for receive mode and this device's identity
+// card. Pages are swapped with a short fade+slide, and compose/manual dialogs
+// are summoned by pages through the [UiActions] inherited widget.
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'core/models.dart';
+import 'core/state.dart';
+import 'core/theme.dart';
+import 'core/visual/aurora.dart';
+import 'core/visual/controls.dart';
+import 'core/visual/glass.dart';
+import 'dialogs/compose_dialog.dart';
+import 'dialogs/confirm_dialog.dart';
+import 'dialogs/incoming_dialog.dart';
+import 'dialogs/invite_dialog.dart';
+import 'dialogs/manual_dialog.dart';
+import 'dialogs/text_dialog.dart';
+import 'pages/history_page.dart';
+import 'pages/nearby_page.dart';
+import 'pages/settings_page.dart';
+import 'pages/transfers_page.dart';
+
+/// Lets pages ask the shell to open its compose/manual dialogs.
+class UiActions extends InheritedWidget {
+  const UiActions({
+    super.key,
+    required this.openCompose,
+    required this.openManual,
+    required this.confirm,
+    required super.child,
+  });
+
+  /// Opens the "send text" composer for a peer.
+  final void Function(String peerId, String peerName) openCompose;
+
+  /// Opens the "add device by address" dialog.
+  final VoidCallback openManual;
+
+  /// Asks before doing something that can't be undone.
+  final void Function({
+    required String title,
+    required String message,
+    required String action,
+    required VoidCallback onConfirm,
+  }) confirm;
+
+  /// The nearest [UiActions] above [context].
+  static UiActions of(BuildContext context) {
+    final UiActions? actions = context.dependOnInheritedWidgetOfExactType<UiActions>();
+    if (actions == null) {
+      throw FlutterError(
+        'UiActions.of() called with a context that does not contain a UiActions widget.',
+      );
+    }
+    return actions;
+  }
+
+  @override
+  bool updateShouldNotify(UiActions oldWidget) {
+    return openCompose != oldWidget.openCompose || openManual != oldWidget.openManual;
+  }
+}
+
+/// Root of the UI: backdrop + sidebar + page area + overlays.
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  static const double _sidebarWidth = 232;
+
+  bool _composeVisible = false;
+  String _composePeerId = '';
+  String _composePeerName = '';
+  bool _manualVisible = false;
+  ConfirmRequest? _confirm;
+
+  void _askConfirm({
+    required String title,
+    required String message,
+    required String action,
+    required VoidCallback onConfirm,
+  }) {
+    setState(() => _confirm = ConfirmRequest(
+          title: title,
+          message: message,
+          action: action,
+          onConfirm: onConfirm,
+        ));
+  }
+
+  void _openCompose(String peerId, String peerName) {
+    setState(() {
+      _composePeerId = peerId;
+      _composePeerName = peerName;
+      _composeVisible = true;
+    });
+  }
+
+  void _closeCompose() {
+    if (!_composeVisible) {
+      return;
+    }
+    setState(() => _composeVisible = false);
+  }
+
+  void _openManual() {
+    setState(() => _manualVisible = true);
+  }
+
+  void _closeManual() {
+    if (!_manualVisible) {
+      return;
+    }
+    setState(() => _manualVisible = false);
+  }
+
+  void _submitCompose(String text) {
+    context.read<AppState>().sendText(_composePeerId, text);
+    _closeCompose();
+  }
+
+  void _submitManual(String address) {
+    context.read<AppState>().addManual(address);
+    _closeManual();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppState state = context.watch<AppState>();
+
+    return UiActions(
+      openCompose: _openCompose,
+      openManual: _openManual,
+      confirm: _askConfirm,
+      child: Material(
+        type: MaterialType.transparency,
+        child: AuroraBackdrop(
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.all(AppSpace.m),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    SizedBox(
+                      width: _sidebarWidth,
+                      child: _Sidebar(state: state),
+                    ),
+                    const SizedBox(width: AppSpace.l),
+                    Expanded(
+                      child: state.phase == EnginePhase.ready
+                          ? _PageArea(page: state.page)
+                          : _EngineScreen(state: state),
+                    ),
+                  ],
+                ),
+              ),
+              _ToastOverlay(message: state.toast, error: state.toastError),
+              ..._dialogOverlays(state),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _dialogOverlays(AppState state) {
+    return <Widget>[
+      if (_composeVisible)
+        Positioned.fill(
+          child: ComposeDialog(
+            peerId: _composePeerId,
+            peerName: _composePeerName,
+            onSubmit: _submitCompose,
+            onCancel: _closeCompose,
+          ),
+        ),
+      if (_manualVisible)
+        Positioned.fill(
+          child: ManualDialog(
+            onSubmit: _submitManual,
+            onCancel: _closeManual,
+          ),
+        ),
+      if (_confirm case final ConfirmRequest request)
+        Positioned.fill(
+          child: ConfirmDialog(
+            request: request,
+            onClose: () => setState(() => _confirm = null),
+          ),
+        ),
+      if (state.text != null)
+        Positioned.fill(child: TextDialog()),
+      if (state.invite != null)
+        Positioned.fill(child: InviteDialog()),
+      if (state.incoming != null)
+        Positioned.fill(child: IncomingDialog()),
+    ];
+  }
+}
+
+/// Shown until the engine answers for the first time.
+class _EngineScreen extends StatelessWidget {
+  const _EngineScreen({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final bool failed = state.phase == EnginePhase.failed;
+    return Center(
+      child: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              failed ? Icons.error_outline_rounded : Icons.wifi_tethering,
+              size: 36,
+              color: failed ? palette.danger : palette.accent,
+            ),
+            const SizedBox(height: AppSpace.l),
+            Text(
+              failed ? 'Sharee couldn’t start' : 'Starting Sharee…',
+              style: AppText.title(context).copyWith(fontSize: 17),
+            ),
+            const SizedBox(height: AppSpace.s),
+            if (failed) ...<Widget>[
+              Text(
+                state.connectionError ?? '',
+                textAlign: TextAlign.center,
+                style: AppText.secondary(context).copyWith(fontSize: 13),
+              ),
+              const SizedBox(height: AppSpace.l),
+              PushButton(
+                label: 'Try again',
+                kind: PushButtonKind.primary,
+                onPressed: state.reconnect,
+              ),
+            ] else
+              const SizedBox(
+                width: 180,
+                child: AppProgressBar(indeterminate: true, height: 4),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// --------------------------------------------------------------------- sidebar
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final int receiveMode = state.settings?.receiveMode ?? 0;
+
+    return GlassPanel(
+      radius: AppRadius.l,
+      padding: const EdgeInsets.fromLTRB(AppSpace.m, AppSpace.l, AppSpace.m, AppSpace.m),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _BrandRow(state: state),
+          const SizedBox(height: AppSpace.l),
+          _NavItem(
+            icon: Icons.radar,
+            label: 'Nearby',
+            selected: state.page == 0,
+            onTap: () => state.setPage(0),
+          ),
+          const SizedBox(height: 2),
+          _NavItem(
+            icon: Icons.swap_horiz,
+            label: 'Transfers',
+            selected: state.page == 1,
+            badge: state.activeCount,
+            onTap: () => state.setPage(1),
+          ),
+          const SizedBox(height: 2),
+          _NavItem(
+            icon: Icons.history,
+            label: 'History',
+            selected: state.page == 2,
+            onTap: () => state.setPage(2),
+          ),
+          const SizedBox(height: 2),
+          _NavItem(
+            icon: Icons.settings,
+            label: 'Settings',
+            selected: state.page == 3,
+            onTap: () => state.setPage(3),
+          ),
+          const Spacer(),
+          if (state.settings != null) ...<Widget>[
+          Container(height: 1, color: palette.separator),
+          const SizedBox(height: AppSpace.m),
+          Text(
+            'Who can send to this PC',
+            style: AppText.caption(context).copyWith(
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: AppSpace.s),
+          AppDropdown<int>(
+            value: receiveMode,
+            items: const <int>[0, 1, 2, 3],
+            labelOf: (int value) =>
+                SettingsModel.receiveModeLabels[value.clamp(0, SettingsModel.receiveModeLabels.length - 1)],
+            onChanged: (int value) =>
+                context.read<AppState>().setSetting('receive_mode', value),
+          ),
+          const SizedBox(height: AppSpace.l),
+          ],
+          _DeviceTile(state: state),
+        ],
+      ),
+    );
+  }
+}
+
+class _BrandRow extends StatelessWidget {
+  const _BrandRow({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+
+    return Row(
+      children: <Widget>[
+        Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                Color.lerp(palette.accent, Colors.white, 0.22)!,
+                palette.accent,
+              ],
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: palette.accent.withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: const Icon(Icons.wifi_tethering, size: 17, color: Colors.white),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Sharee',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.display(context, size: 15).copyWith(height: 1.1),
+              ),
+              Text(
+                'Nearby sharing',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.caption(context),
+              ),
+            ],
+          ),
+        ),
+        if (state.demoMode)
+          const _StatusChip(
+            label: 'Demo',
+            tooltip: 'Sample data: the engine is not running.',
+          )
+        else if (state.phase == EnginePhase.ready && !state.connected)
+          _StatusChip(
+            label: 'Offline',
+            tooltip: 'Reconnecting to the Sharee engine. Click to retry now.',
+            onTap: state.reconnect,
+          ),
+      ],
+    );
+  }
+}
+
+/// Small warning pill next to the app name.
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.label, required this.tooltip, this.onTap});
+
+  final String label;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+
+    return Tooltip(
+      message: tooltip,
+      child: MouseRegion(
+        cursor:
+            onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: palette.warningSoft,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: palette.warning.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(color: palette.warning, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: AppText.caption(context).copyWith(
+                    color: palette.warning,
+                    fontWeight: FontWeight.w600,
+                    height: 1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.badge = 0,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    return Pressable(
+      onTap: onTap,
+      semanticLabel: label,
+      semanticButton: true,
+      builder: (BuildContext context, InteractionState state) => Container(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? palette.accentSoft
+              : palette.track.withValues(alpha: palette.track.a * state.hover),
+          borderRadius: BorderRadius.circular(AppRadius.s),
+          border: Border.all(
+            color: state.focused ? palette.accent : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              icon,
+              size: 18,
+              color: selected ? palette.accentText : palette.textSecondary,
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(context).copyWith(
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? palette.accentText : palette.textPrimary,
+                ),
+              ),
+            ),
+            if (badge > 0)
+              Container(
+                constraints: const BoxConstraints(minWidth: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: palette.accent,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(
+                  '$badge',
+                  textAlign: TextAlign.center,
+                  style: AppText.caption(context).copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.initials, this.size = 28});
+
+  final String initials;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color.lerp(palette.accent, Colors.white, 0.2)!,
+            palette.accent,
+          ],
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: palette.accent.withValues(alpha: 0.28),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Text(
+        initials,
+        style: TextStyle(
+          fontFamily: AppText.family,
+          fontFamilyFallback: AppText.fallback,
+          fontSize: size * 0.36,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+          height: 1,
+          decoration: TextDecoration.none,
+        ),
+      ),
+    );
+  }
+}
+
+class _DeviceTile extends StatelessWidget {
+  const _DeviceTile({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final String name = state.deviceName;
+    final String initials = state.device?.initials ?? initialsFor(name);
+    final int receiveMode = state.settings?.receiveMode ?? 0;
+    final bool online = state.demoMode || state.connected;
+    final bool visible = online && receiveMode != 0;
+
+    return Row(
+      children: <Widget>[
+        _Avatar(initials: initials, size: 28),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(context).copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                !online
+                    ? 'Connecting…'
+                    : visible
+                        ? 'Ready to receive'
+                        : 'Receiving is off',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.caption(context).copyWith(
+                  color: visible ? palette.success : palette.warning,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ----------------------------------------------------------------- content area
+
+class _PageArea extends StatelessWidget {
+  const _PageArea({required this.page});
+
+  final int page;
+
+  Widget _pageFor(int index) {
+    return switch (index) {
+      1 => const TransfersPage(),
+      2 => const HistoryPage(),
+      3 => const SettingsPage(),
+      _ => const NearbyPage(),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        // The old page goes at once; two pages fading over each other ghost.
+        reverseDuration: Duration.zero,
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeOutCubic,
+        layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
+          return Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              ...previousChildren,
+              ?currentChild,
+            ],
+          );
+        },
+        transitionBuilder: (Widget child, Animation<double> animation) {
+          final Animation<double> curve =
+              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curve,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.015),
+                end: Offset.zero,
+              ).animate(curve),
+              child: child,
+            ),
+          );
+        },
+        child: KeyedSubtree(
+          key: ValueKey<int>(page),
+          child: _pageFor(page),
+        ),
+      ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------------- toast
+
+class _ToastOverlay extends StatelessWidget {
+  const _ToastOverlay({required this.message, required this.error});
+
+  final String? message;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final String text = message ?? '';
+    return Positioned(
+      left: AppSpace.xl,
+      right: AppSpace.xl,
+      bottom: AppSpace.xl,
+      child: IgnorePointer(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (Widget child, Animation<double> animation) {
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.18),
+                  end: Offset.zero,
+                ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+                child: child,
+              ),
+            );
+          },
+          child: text.isEmpty
+              ? const SizedBox.shrink(key: ValueKey<String>('toast-empty'))
+              : Center(
+                  key: ValueKey<String>('toast-$text'),
+                  child: _ToastPill(message: text, error: error),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToastPill extends StatelessWidget {
+  const _ToastPill({required this.message, required this.error});
+
+  final String message;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+
+    return GlassPanel(
+      radius: AppRadius.m,
+      strong: true,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      border: error ? palette.danger.withValues(alpha: 0.55) : palette.glassBorder,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              error ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
+              size: 15,
+              color: error ? palette.danger : palette.success,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: AppText.body(context).copyWith(
+                  color: error ? palette.danger : palette.textPrimary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

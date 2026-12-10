@@ -138,10 +138,20 @@ impl Radios {
     /// Re-apply settings now (call after the user changes them).
     pub fn refresh(self: &Arc<Self>) {
         let r = self.clone();
-        tokio::task::spawn_blocking(move || {
+        let run = move || {
             let s = r.refresh_blocking();
             (r.on_event)(RadioEvent::Status(s));
-        });
+        };
+        // Called from async code and from the UI thread; `spawn_blocking` needs a
+        // runtime context, so fall back to a plain thread when there is none.
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                let _ = handle.spawn_blocking(run);
+            }
+            Err(_) => {
+                std::thread::spawn(run);
+            }
+        }
     }
 
     fn flags(&self) -> u8 {

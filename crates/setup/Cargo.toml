@@ -1,6 +1,6 @@
 [package]
 name = "sharee-setup"
-description = "Single-file Windows installer for Sharee (embeds sharee.exe and sharee-cli.exe)"
+description = "Single-file Windows installer for Sharee (embeds sharee-engine.exe, sharee-cli.exe and the Flutter UI)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

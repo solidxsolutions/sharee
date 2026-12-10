@@ -1,0 +1,137 @@
+// Layout regression suite: renders the whole app with filled demo data at
+// several window sizes in both appearances and across all pages. Any RenderFlex
+// overflow, missing asset, or render exception fails the test — this is the
+// automated companion to the manual visual audit (flutter_app/AUDIT.md).
+//
+// NOTE: the app runs continuous animations (aurora, radar, orb heroes), so these
+// tests pump fixed durations instead of pumpAndSettle.
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:sharee_ui/app.dart';
+import 'package:sharee_ui/core/state.dart';
+
+const List<Size> _sizes = <Size>[
+  Size(1600, 900),
+  Size(1240, 780),
+  Size(1000, 640),
+];
+
+Future<void> _pumpApp(WidgetTester tester, AppState state) async {
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: state),
+      ],
+      child: const ShareeApp(),
+    ),
+  );
+  // Give the shell/dialog fade-ins and page switch animations time to finish.
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
+/// Pumps, advances any in-flight animations, and asserts no render exception.
+Future<void> _visitPages(WidgetTester tester, AppState state) async {
+  for (final int page in <int>[0, 1, 2, 3]) {
+    state.setPage(page);
+    await tester.pump(const Duration(milliseconds: 100)); // switch begins
+    await tester.pump(const Duration(milliseconds: 500)); // switch completes
+    expect(tester.takeException(), isNull,
+        reason: 'render exception on page $page');
+  }
+}
+
+/// Installs demo data and sets the theme. In demo mode the first
+/// `setSetting` also shows a "changes are local" toast; pump past its
+/// auto-dismiss timer so no timer is pending when the test ends.
+Future<AppState> _demoState(WidgetTester tester, int theme) async {
+  final AppState state = AppState();
+  state.debugInstallDemoData();
+  await state.setSetting('theme', theme);
+  await tester.pump(const Duration(seconds: 4));
+  return state;
+}
+
+void main() {
+  testWidgets('every page renders with demo data at 3 sizes (light)', (
+    WidgetTester tester,
+  ) async {
+    for (final Size size in _sizes) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final AppState state = AppState();
+      state.debugInstallDemoData();
+      await state.setSetting('theme', 1); // light
+      await _demoState(tester, 1);
+      await _pumpApp(tester, state);
+      await _visitPages(tester, state);
+    }
+  });
+
+  testWidgets('every page renders with demo data at 3 sizes (dark)', (
+    WidgetTester tester,
+  ) async {
+    for (final Size size in _sizes) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final AppState state = AppState();
+      state.debugInstallDemoData();
+      await state.setSetting('theme', 2); // dark
+      await _demoState(tester, 2);
+      await _pumpApp(tester, state);
+      await _visitPages(tester, state);
+    }
+  });
+
+  testWidgets('pages render with empty data (live engine shape)', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1240, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final AppState state = AppState();
+    state.debugInstallDemoData();
+    await state.clearFinished();
+    await state.clearHistory();
+    // Also burns the demo toast timer (setSetting shows it once).
+    await _demoState(tester, 1);
+    await _pumpApp(tester, state);
+    await _visitPages(tester, state);
+  });
+
+  testWidgets('toast pill shows and auto-dismisses', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1240, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final AppState state = AppState();
+    state.debugInstallDemoData();
+    await _pumpApp(tester, state);
+    state.showToast('Copied to clipboard');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Copied to clipboard'), findsOneWidget);
+    // Auto-dismiss is 3.5 s.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Copied to clipboard'), findsNothing);
+  });
+
+  testWidgets('nav switches pages (transfers list and settings render)', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1240, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final AppState state = AppState();
+    state.debugInstallDemoData();
+    await _pumpApp(tester, state);
+    state.setPage(1);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Clear finished'), findsOneWidget);
+    state.setPage(3);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Changes apply immediately.'), findsOneWidget);
+  });
+}

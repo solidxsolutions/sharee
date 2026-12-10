@@ -4,8 +4,9 @@ use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const APP_EXE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sharee.exe.lz4"));
+const ENGINE_EXE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sharee-engine.exe.lz4"));
 const CLI_EXE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sharee-cli.exe.lz4"));
+const UI_TREE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui.tree.lz4"));
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Sharee";
 const UNINSTALLER: &str = "Uninstall Sharee.exe";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -62,7 +63,9 @@ pub fn run() {
 }
 
 fn stop_sharee() {
-    for name in ["sharee.exe", "sharee-cli.exe"] {
+    // "sharee.exe" is the legacy Slint app of older installs: stop it so an update
+    // can replace its files.
+    for name in ["sharee-engine.exe", "sharee-cli.exe", "sharee_ui.exe", "sharee.exe"] {
         let _ = Command::new("taskkill")
             .args(["/IM", name, "/F"])
             .creation_flags(CREATE_NO_WINDOW)
@@ -114,7 +117,12 @@ fn run_elevated(commands: &[String]) -> bool {
 }
 
 fn firewall_commands(dir: &Path) -> Vec<String> {
-    let mut v = sharee_platform_win::firewall::fix_commands(&dir.join("sharee.exe"));
+    let mut v = sharee_platform_win::firewall::fix_commands(&dir.join("sharee-engine.exe"));
+    // Drop any rule an older install made for the legacy app.
+    v.push(format!(
+        r#"netsh advfirewall firewall delete rule name=all program="{}""#,
+        dir.join("sharee.exe").display()
+    ));
     let cli = dir.join("sharee-cli.exe").display().to_string();
     v.push(format!(r#"netsh advfirewall firewall delete rule name=all program="{cli}""#));
     v.push(format!(r#"netsh advfirewall firewall add rule name="Sharee CLI (TCP-In)" dir=in action=allow program="{cli}" protocol=TCP remoteip=LocalSubnet profile=any"#));
@@ -140,11 +148,11 @@ fn create_shortcut(target: &Path, lnk: &Path) -> std::io::Result<()> {
 }
 
 fn install(silent: bool, firewall: bool, me: &Path) -> Result<(), String> {
-    if APP_EXE.is_empty() {
-        return Err("This installer was built without the Sharee program inside. Build it with scripts\\build-installer.ps1.".into());
+    if ENGINE_EXE.is_empty() || UI_TREE.is_empty() {
+        return Err("This installer was built without the Sharee program or UI inside. Build it with scripts\\build-installer.ps1.".into());
     }
     let dir = install_dir();
-    let upgrading = dir.join("sharee.exe").exists();
+    let upgrading = dir.join("sharee-engine.exe").exists() || dir.join("sharee.exe").exists();
     if !silent {
         let text = if upgrading {
             format!("Update Sharee to version {VERSION}?\n\nYour settings and history are kept.")
@@ -167,9 +175,21 @@ fn install(silent: bool, firewall: bool, me: &Path) -> Result<(), String> {
         write_retry(&dir.join(name), &bytes).map_err(|e| format!("Could not write {name}: {e}"))?;
         Ok(bytes.len() as u64)
     };
-    let mut size = unpack(APP_EXE, "sharee.exe")?;
+    let mut size = unpack(ENGINE_EXE, "sharee-engine.exe")?;
     if !CLI_EXE.is_empty() {
         size += unpack(CLI_EXE, "sharee-cli.exe")?;
+    }
+    // The Flutter UI: exe, DLLs and data/, written straight into the install folder.
+    let tree = lz4_flex::decompress_size_prepended(UI_TREE)
+        .map_err(|e| format!("Installer is damaged (UI): {e}"))
+        .and_then(|blob| crate::payload::unpack_tree(&blob).map_err(|e| format!("Installer is damaged (UI): {e}")))?;
+    for entry in &tree {
+        let dest = dir.join(entry.path.replace('/', r"\"));
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        }
+        write_retry(&dest, &entry.bytes).map_err(|e| format!("Could not write {}: {e}", dest.display()))?;
+        size += entry.bytes.len() as u64;
     }
     // The installer doubles as the uninstaller.
     let uninstaller = dir.join(UNINSTALLER);
@@ -179,7 +199,7 @@ fn install(silent: bool, firewall: bool, me: &Path) -> Result<(), String> {
     // Remove what older (script-based) installs may have left.
     let _ = std::fs::remove_file(dir.join("install.ps1"));
 
-    let app = dir.join("sharee.exe");
+    let app = dir.join("sharee_ui.exe");
     if let Err(e) = create_shortcut(&app, &shortcut_path()) {
         eprintln!("shortcut: {e}");
     }
@@ -202,9 +222,10 @@ fn install(silent: bool, firewall: bool, me: &Path) -> Result<(), String> {
 
     let firewall_ok = firewall && run_elevated(&firewall_commands(&dir));
 
+    // The window starts the engine (tray icon) itself.
     let _ = Command::new(&app).current_dir(&dir).spawn();
     if !silent {
-        let mut text = String::from("Sharee is installed and running — look for it in the system tray and the Start menu.");
+        let mut text = String::from("Sharee is installed and running — the Sharee window is open, and there is a shortcut in the Start menu.");
         if !firewall_ok {
             text.push_str("\n\nThe firewall was not changed. If other PCs cannot find this one, open Sharee › Settings › Security › Firewall › Fix.");
         }
@@ -225,7 +246,7 @@ fn uninstall(silent: bool, firewall: bool) -> Result<(), String> {
     }
     stop_sharee();
     let mut cmds = vec![];
-    for exe in ["sharee.exe", "sharee-cli.exe"] {
+    for exe in ["sharee-engine.exe", "sharee-cli.exe", "sharee.exe"] {
         cmds.push(format!(r#"netsh advfirewall firewall delete rule name=all program="{}""#, dir.join(exe).display()));
     }
     if firewall {
@@ -238,7 +259,7 @@ fn uninstall(silent: bool, firewall: bool) -> Result<(), String> {
     let _ = hkcu.delete_subkey_all(format!(r"Software\Classes\AppUserModelId\{}", sharee_platform_win::toast::AUMID));
     let _ = hkcu.delete_subkey_all(UNINSTALL_KEY);
     let _ = std::fs::remove_file(shortcut_path());
-    for f in ["sharee.exe", "sharee-cli.exe"] {
+    for f in ["sharee-engine.exe", "sharee-cli.exe", "sharee.exe"] {
         let _ = std::fs::remove_file(dir.join(f));
     }
     // This program may be running from the install folder: remove it once we exit.

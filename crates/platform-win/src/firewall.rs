@@ -55,7 +55,7 @@ pub fn status(exe: &Path) -> FirewallStatus {
     };
     // Windows names auto-created rules after the file description ("Sharee") or file name.
     let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    for name in [stem.as_str(), "Sharee", "sharee.exe"] {
+    for name in [stem.as_str(), "Sharee"] {
         if let Some(t) = rule_text(name) {
             if mentions_block_for(&t, &exe_s) {
                 return FirewallStatus::Blocked;

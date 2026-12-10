@@ -1,0 +1,47 @@
+# Builds the Flutter Windows app without needing Windows Developer Mode.
+#
+# 1. `flutter pub get` (writes .flutter-plugins-dependencies)
+# 2. creates directory junctions for native plugins (see fix_plugin_links.ps1)
+# 3. `flutter build windows`
+#
+# Usage: powershell -ExecutionPolicy Bypass -File tool/build.ps1 [-Release]
+param(
+    [switch]$Release,
+    [switch]$SkipPubGet
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$flutter = Join-Path $env:LOCALAPPDATA 'flutter\bin\flutter.bat'
+if (-not (Test-Path $flutter)) {
+    throw "Flutter SDK not found at $flutter"
+}
+$env:PATH = "$(Join-Path $env:LOCALAPPDATA 'flutter\bin');$env:PATH"
+
+Set-Location $root
+
+if (-not $SkipPubGet) {
+    Write-Host "==> flutter pub get"
+    # A missing-symlink failure here is expected on non-admin machines; deps are
+    # still resolved. We verify the manifest below.
+    & $flutter pub get 2>&1 | Out-Host
+    if (-not (Test-Path (Join-Path $root '.flutter-plugins-dependencies'))) {
+        throw "pub get failed: .flutter-plugins-dependencies missing"
+    }
+}
+
+Write-Host "==> plugin junctions"
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'fix_plugin_links.ps1')
+if ($LASTEXITCODE -ne 0) { throw "fix_plugin_links.ps1 failed" }
+
+$mode = if ($Release) { '--release' } else { '--debug' }
+Write-Host "==> flutter build windows $mode --no-pub"
+& $flutter build windows $mode --no-pub 2>&1 | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "flutter build failed" }
+
+$exe = if ($Release) {
+    Join-Path $root 'build\windows\x64\runner\Release\sharee_ui.exe'
+} else {
+    Join-Path $root 'build\windows\x64\runner\Debug\sharee_ui.exe'
+}
+Write-Host "==> built: $exe ($((Get-Item $exe).Length) bytes)"

@@ -1,0 +1,36 @@
+[package]
+name = "sharee-daemon"
+description = "Headless Sharee engine daemon: owns sharee-core + Windows radios and exposes the JSON bridge for the Flutter UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "sharee-engine"
+path = "src/main.rs"
+
+[dependencies]
+sharee-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+chrono.workspace = true
+rand.workspace = true
+hex.workspace = true
+rfd = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+sharee-platform-win.workspace = true
+arboard = "3"
+tray-icon = "0.28"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

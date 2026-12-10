@@ -1,0 +1,392 @@
+// Surfaces: [GlassPanel] (a translucent panel with a hairline rim and a soft
+// outer shadow) and [GlassCard] (the same, clickable: hover, focus ring and
+// keyboard activation).
+//
+// The window background is a smooth gradient, so blurring it behind every panel
+// would cost a GPU pass each and change nothing visible. Only surfaces that
+// float over other content (dialogs, menus, toasts) pass a `blur`.
+
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../theme.dart';
+import 'noise.dart';
+
+/// A frosted glass panel.
+///
+/// ```dart
+/// GlassPanel(
+///   padding: const EdgeInsets.all(AppSpace.l),
+///   radius: AppRadius.l,
+///   child: Text('Frosted content', style: AppText.body(context)),
+/// )
+/// ```
+class GlassPanel extends StatelessWidget {
+  /// Creates a frosted glass panel around [child].
+  const GlassPanel({
+    super.key,
+    required this.child,
+    this.padding = EdgeInsets.zero,
+    this.radius = AppRadius.l,
+    this.blur = 0,
+    this.strong = false,
+    this.fill,
+    this.border,
+    this.shadow = true,
+    this.grain = false,
+  });
+
+  /// Panel content, painted above the glass material.
+  final Widget child;
+
+  /// Inner padding between the glass edge and [child].
+  final EdgeInsetsGeometry padding;
+
+  /// Corner radius. Use [AppRadius.l] for panels, [AppRadius.m] for cards.
+  final double radius;
+
+  /// Backdrop blur sigma. `0` disables the [BackdropFilter] (cheap variant).
+  final double blur;
+
+  /// Use the stronger fill (menus, toasts, selected rows).
+  final bool strong;
+
+  /// Override the translucent fill colour.
+  final Color? fill;
+
+  /// Override the 1 px rim colour.
+  final Color? border;
+
+  /// Whether to paint the soft neutral drop shadow.
+  final bool shadow;
+
+  /// Adds a very subtle static grain inside the panel (Liquid Glass texture).
+  final bool grain;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final Color effectiveFill = fill ??
+        (strong ? palette.glassFillStrong : palette.glassFill);
+    final Color effectiveBorder = border ?? palette.glassBorder;
+    final bool wantsBlur = blur > 0.01;
+
+    Widget surface = CustomPaint(
+      painter: _GlassSurfacePainter(
+        fill: effectiveFill,
+        rim: effectiveBorder,
+        highlight: palette.glassHighlight,
+        radius: radius,
+        strong: strong,
+        grain: grain,
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+
+    if (wantsBlur) {
+      surface = BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: surface,
+      );
+    }
+
+    surface = ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: surface,
+    );
+
+    if (shadow) {
+      surface = CustomPaint(
+        painter: _OuterShadowPainter(
+          color: palette.shadow,
+          radius: radius,
+          sigma: strong ? 14 : 6,
+        ),
+        child: surface,
+      );
+    }
+
+    return surface;
+  }
+}
+
+/// A soft shadow drawn only outside the panel, or it would show through the
+/// translucent fill.
+class _OuterShadowPainter extends CustomPainter {
+  const _OuterShadowPainter({
+    required this.color,
+    required this.radius,
+    required this.sigma,
+  });
+
+  final Color color;
+  final double radius;
+  final double sigma;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final RRect panel = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    canvas
+      ..save()
+      ..clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect((Offset.zero & size).inflate(sigma * 4))
+          ..addRRect(panel),
+      )
+      ..drawRRect(
+        panel.shift(Offset(0, sigma * 0.35)),
+        Paint()
+          ..color = color
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma),
+      )
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_OuterShadowPainter old) =>
+      old.color != color || old.radius != radius || old.sigma != sigma;
+}
+
+/// An interactive glass card with hover lift, brighten and keyboard activation.
+///
+/// ```dart
+/// GlassCard(
+///   onTap: () => openDevice(peer),
+///   padding: const EdgeInsets.all(AppSpace.l),
+///   child: DeviceCardContent(peer),
+/// )
+/// ```
+///
+/// The constructor mirrors the UI contract (`child`, `padding`, `radius`,
+/// `onTap`); hover/focus behaviour is internal.
+class GlassCard extends StatefulWidget {
+  /// Creates an interactive glass card.
+  const GlassCard({
+    super.key,
+    required this.child,
+    this.padding,
+    this.radius,
+    this.onTap,
+    this.blur = 0,
+    this.strong = false,
+    this.semanticLabel,
+  });
+
+  /// Card content.
+  final Widget child;
+
+  /// Inner padding; defaults to `EdgeInsets.all(AppSpace.l)`.
+  final EdgeInsetsGeometry? padding;
+
+  /// Corner radius; defaults to [AppRadius.m].
+  final double? radius;
+
+  /// Tap callback. When null the card is still glass but not interactive
+  /// (no hover lift, no focus).
+  final VoidCallback? onTap;
+
+  /// Backdrop blur sigma.
+  final double blur;
+
+  /// Use the stronger glass fill.
+  final bool strong;
+
+  /// Optional accessibility label for the card action.
+  final String? semanticLabel;
+
+  @override
+  State<GlassCard> createState() => _GlassCardState();
+}
+
+class _GlassCardState extends State<GlassCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _hover = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 120),
+  );
+
+  bool _focused = false;
+
+  @override
+  void dispose() {
+    _hover.dispose();
+    super.dispose();
+  }
+
+  void _handleActivate() {
+    final VoidCallback? onTap = widget.onTap;
+    if (onTap == null) {
+      return;
+    }
+    onTap();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final bool interactive = widget.onTap != null;
+    final double radius = widget.radius ?? AppRadius.m;
+
+    final Widget card = AnimatedBuilder(
+      animation: _hover,
+      builder: (BuildContext context, Widget? child) {
+        final double t = Curves.easeOut.transform(_hover.value);
+        final Color fill = Color.lerp(
+          widget.strong ? palette.glassFillStrong : palette.glassFill,
+          palette.isDark ? const Color(0x1CFFFFFF) : const Color(0xF5FFFFFF),
+          t,
+        )!;
+        final Color border = _focused
+            ? palette.accent
+            : Color.lerp(
+                palette.glassBorder,
+                palette.accent.withValues(alpha: 0.45),
+                t,
+              )!;
+        return Transform.translate(
+          offset: Offset(0, interactive ? -1 * t : 0),
+          child: GlassPanel(
+            padding: widget.padding ?? const EdgeInsets.all(AppSpace.l),
+            radius: radius,
+            fill: fill,
+            border: border,
+            blur: widget.blur,
+            strong: widget.strong,
+            child: child!,
+          ),
+        );
+      },
+      child: widget.child,
+    );
+
+    if (!interactive) {
+      return card;
+    }
+
+    return FocusableActionDetector(
+      enabled: true,
+      includeFocusSemantics: true,
+      mouseCursor: SystemMouseCursors.click,
+      onShowHoverHighlight: (bool value) {
+        if (value) {
+          _hover.forward();
+        } else {
+          _hover.reverse();
+        }
+      },
+      onShowFocusHighlight: (bool value) {
+        if (_focused != value) {
+          setState(() => _focused = value);
+        }
+      },
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (ActivateIntent intent) {
+            _handleActivate();
+            return null;
+          },
+        ),
+      },
+      child: Semantics(
+        button: true,
+        label: widget.semanticLabel,
+        onTap: _handleActivate,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _handleActivate,
+          child: card,
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Glass surface painter: translucent fill + rim + specular sheen (+ grain)
+// ---------------------------------------------------------------------------
+
+class _GlassSurfacePainter extends CustomPainter {
+  _GlassSurfacePainter({
+    required this.fill,
+    required this.rim,
+    required this.highlight,
+    required this.radius,
+    required this.strong,
+    required this.grain,
+  });
+
+  final Color fill;
+  final Color rim;
+  final Color highlight;
+  final double radius;
+  final bool strong;
+  final bool grain;
+
+  /// Lazily built grain painter (per painter instance, so a theme change gets a
+  /// fresh tint through a fresh painter instance).
+  GrainPainter? _grainPainter;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) {
+      return;
+    }
+    final Rect rect = Offset.zero & size;
+    final double r = math.min(radius, math.min(size.width, size.height) / 2);
+    final RRect rrect = RRect.fromRectAndRadius(rect, Radius.circular(r));
+
+    // 1. Translucent material.
+    canvas.drawRRect(rrect, Paint()..color = fill);
+
+    // 2. Hairline rim.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect.deflate(0.5),
+        Radius.circular(math.max(r - 0.5, 0)),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = rim,
+    );
+
+    // 3. Grain (optional): the same deterministic painter as the backdrop, but
+    //    clipped to the rounded surface and at lower density.
+    if (grain) {
+      canvas.save();
+      canvas.clipRRect(rrect);
+      final GrainPainter grainPainter = _grainPainter ??= GrainPainter(
+        color: highlight,
+        opacity: 0.9,
+        density: 0.7,
+      );
+      grainPainter.paint(canvas, size);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassSurfacePainter oldDelegate) {
+    return oldDelegate.fill != fill ||
+        oldDelegate.rim != rim ||
+        oldDelegate.highlight != highlight ||
+        oldDelegate.radius != radius ||
+        oldDelegate.strong != strong ||
+        oldDelegate.grain != grain;
+  }
+
+  @override
+  bool shouldRebuildSemantics(covariant _GlassSurfacePainter oldDelegate) =>
+      false;
+}
