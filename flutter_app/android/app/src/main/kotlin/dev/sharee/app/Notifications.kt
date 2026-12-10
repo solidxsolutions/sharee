@@ -56,6 +56,8 @@ class Notifications(private val context: Context) {
             )
             .setAutoCancel(true)
             .setSilent(!e.getBoolean("sound"))
+            // On its own: Android would fold several into one without buttons.
+            .setGroup(e.getString("key"))
         val buttons = e.getJSONArray("buttons")
         for (i in 0 until buttons.length()) {
             val button = buttons.getJSONObject(i)

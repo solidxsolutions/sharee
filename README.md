@@ -1,7 +1,7 @@
 # Sharee
 
-Fast, private, offline file sharing between Windows PCs: an AirDrop-style app written
-entirely in Rust. No internet, no account, no cloud.
+Fast, private, offline file sharing between Windows PCs and Android phones: an AirDrop-style
+app with a Rust engine and a Flutter UI. No internet, no account, no cloud.
 
 ## Features
 
@@ -38,6 +38,9 @@ entirely in Rust. No internet, no account, no cloud.
   * Explorer **Send with Sharee** menu, drag & drop, and start at sign-in.
   * Firewall check with a one-click fix.
 
+* **An Android app** with the same engine and screens: the share sheet, notifications
+  with Accept/Decline, and receiving in the background. See [docs/ANDROID.md](docs/ANDROID.md).
+
 ## Install
 
 Run **`Sharee-Setup-<version>.exe`** (from `dist\`) on each PC. It:
@@ -57,6 +60,9 @@ Running a newer setup over an existing install updates it and keeps settings and
 | `--uninstall` | Remove Sharee (the installed `Uninstall Sharee.exe` does the same) |
 | `--no-firewall` | Leave Windows Firewall unchanged (no admin prompt) |
 
+**Android 8 or newer:** copy `Sharee-<version>.apk` (from `dist\`) to the phone, open
+it, and allow installing from that app. Received files go to Download/Sharee.
+
 Windows 11 24H2 and later: Wi-Fi Direct may need **Settings › Privacy & security ›
 Location › Let desktop apps access your location** on the PC that joins.
 
@@ -69,12 +75,13 @@ workload, and — for the modern UI — Flutter 3.50+ (Dart).
 cargo test --workspace                                    # unit + end-to-end tests
 cargo build --release                                     # target\release\sharee-engine.exe, sharee-cli.exe
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1   # dist\Sharee-Setup-<version>.exe
+powershell -ExecutionPolicy Bypass -File scriptsuild-apk.ps1         # dist\Sharee-<version>.apk
 ```
 
 ### Modern Flutter UI
 
 The primary UI is a Flutter app (`flutter_app/`) that renders the Liquid-Glass interface
-(animated aurora, real backdrop blur, Rive animations) and drives the engine through the
+(a soft aurora background and translucent panels) and drives the engine through the
 headless `sharee-engine` daemon over a loopback JSON bridge — see
 [docs/FLUTTER_UI.md](docs/FLUTTER_UI.md) and
 [docs/ENGINE_BRIDGE_PROTOCOL.md](docs/ENGINE_BRIDGE_PROTOCOL.md).
@@ -100,18 +107,23 @@ crates/
     tests/              end-to-end transfers between two engines on 127.0.0.1
   platform-win/         Windows pieces: BLE beacons, Wi-Fi Direct + WLAN join,
                         notifications, firewall, autostart, Explorer menu
-  engine-daemon/        sharee-engine.exe — headless engine + JSON UI bridge
+  platform-android/     the same for Android, carried out by the app's Kotlin service
+  engine-daemon/        engine + JSON UI bridge: sharee-engine.exe, and a library
+  mobile/               the engine as libsharee.so for the Android app
   cli/                  sharee-cli.exe — headless send/receive and radio diagnostics
   setup/                Sharee-Setup.exe — single-file installer/uninstaller
                         (embeds the engine, the CLI and the Flutter UI)
-flutter_app/            Liquid-Glass Flutter UI (Dart) + Rive/CustomPainter visuals
+flutter_app/            Liquid-Glass Flutter UI (Dart), for Windows and Android
 docs/
   FLUTTER_UI.md         Flutter UI architecture, design system, build & dev hooks
+  ANDROID.md            the Android app: how it is put together, limits
   ENGINE_BRIDGE_PROTOCOL.md  engine ⇄ UI wire protocol
   TESTING.md            two-PC test checklist
   PERFORMANCE.md        profiling results and before/after measurements
 scripts/
   build-installer.ps1   release build → dist\Sharee-Setup-<version>.exe
+  build-apk.ps1         Android release build → dist\Sharee-<version>.apk
+  build-android-lib.ps1 only the engine for Android
 dist/                   build output (not in git)
 ```
 

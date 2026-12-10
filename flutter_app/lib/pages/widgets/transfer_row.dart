@@ -111,7 +111,7 @@ class TransferRow extends StatelessWidget {
         ),
       if (item.done && item.incoming && onOpen != null)
         IconCircleButton(
-          icon: Icons.folder_open_rounded,
+          icon: onAndroid ? Icons.open_in_new_rounded : Icons.folder_open_rounded,
           tooltip: onAndroid ? 'Open' : 'Show in folder',
           tint: palette.accent,
           onPressed: onOpen,
