@@ -1,5 +1,5 @@
 <#
-  Builds an optimised release and puts ONE file in .\dist:
+  Builds an optimised release and puts the installer in .\dist:
     Sharee-Setup-<version>.exe  (contains sharee-engine.exe, sharee-cli.exe and the
     Flutter UI — sharee_ui.exe + DLLs + data — compressed)
 
@@ -37,7 +37,7 @@ if ($LASTEXITCODE -ne 0) { throw 'installer build failed' }
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 $dist = Join-Path $root 'dist'
-Remove-Item $dist -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $dist "Sharee-Setup-*.exe") -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $out = Join-Path $dist "Sharee-Setup-$version.exe"
 Copy-Item target\release\sharee-setup.exe $out

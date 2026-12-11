@@ -1,6 +1,6 @@
 # Builds the Flutter Windows app without needing Windows Developer Mode.
 #
-# 1. `flutter pub get` (writes .flutter-plugins-dependencies)
+# 1. `flutter pub get` (writes .flutter-plugins-dependencies when there are plugins)
 # 2. creates directory junctions for native plugins (see fix_plugin_links.ps1)
 # 3. `flutter build windows`
 #
@@ -25,14 +25,16 @@ if (-not $SkipPubGet) {
     # A missing-symlink failure here is expected on non-admin machines; deps are
     # still resolved. We verify the manifest below.
     & $flutter pub get 2>&1 | Out-Host
-    if (-not (Test-Path (Join-Path $root '.flutter-plugins-dependencies'))) {
-        throw "pub get failed: .flutter-plugins-dependencies missing"
+    if (-not (Test-Path (Join-Path $root '.dart_tool\package_config.json'))) {
+        throw "pub get failed"
     }
 }
 
-Write-Host "==> plugin junctions"
-& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'fix_plugin_links.ps1')
-if ($LASTEXITCODE -ne 0) { throw "fix_plugin_links.ps1 failed" }
+if (Test-Path (Join-Path $root '.flutter-plugins-dependencies')) {
+    Write-Host "==> plugin junctions"
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'fix_plugin_links.ps1')
+    if ($LASTEXITCODE -ne 0) { throw "fix_plugin_links.ps1 failed" }
+}
 
 $mode = if ($Release) { '--release' } else { '--debug' }
 Write-Host "==> flutter build windows $mode --no-pub"
