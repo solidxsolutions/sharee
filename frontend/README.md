@@ -1,12 +1,12 @@
 # Sharee UI (Flutter)
 
-Flutter/Dart front-end for [Sharee](../../README.md) — the offline file-sharing app for
+Flutter/Dart front-end for [Sharee](../README.md) — the offline file-sharing app for
 Windows. It renders the premium "Liquid Glass" UI (animated aurora, real backdrop-blur
 glass, Rive animations, CustomPainter effects) and talks to the Rust engine daemon over
 a loopback JSON bridge.
 
-* Architecture, design system and build instructions: [docs/FLUTTER_UI.md](../../docs/FLUTTER_UI.md)
-* Wire protocol: [docs/ENGINE_BRIDGE_PROTOCOL.md](../../docs/ENGINE_BRIDGE_PROTOCOL.md)
+* Architecture, design system and build instructions: [docs/FLUTTER_UI.md](../docs/FLUTTER_UI.md)
+* Wire protocol: [docs/ENGINE_BRIDGE_PROTOCOL.md](../docs/ENGINE_BRIDGE_PROTOCOL.md)
 * Component/API contract between the UI layers: [UI_CONTRACT.md](UI_CONTRACT.md)
 
 ## Quick start
@@ -14,10 +14,10 @@ a loopback JSON bridge.
 ```powershell
 # Rust engine daemon (from the repo root)
 cargo build -p sharee-daemon
-start ..\..\target\debug\sharee-engine.exe
+start ..\target\debug\sharee-engine.exe
 
 # UI
-powershell -ExecutionPolicy Bypass -File ..\..\scripts\build-ui.ps1
+powershell -ExecutionPolicy Bypass -File ..\scripts\build-ui.ps1
 start build\windows\x64\runner\Debug\sharee_ui.exe
 ```
 

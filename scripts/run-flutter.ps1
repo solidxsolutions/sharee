@@ -43,7 +43,7 @@ public class RunCap {
 [RunCap]::SetProcessDpiAwarenessContext([IntPtr]::new(-4)) | Out-Null
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$exe = Join-Path $root 'apps\flutter\build\windows\x64\runner\Debug\sharee_ui.exe'
+$exe = Join-Path $root 'frontend\build\windows\x64\runner\Debug\sharee_ui.exe'
 $daemon = Join-Path $root 'target\debug\sharee-engine.exe'
 
 # Stop previous UI / daemon (keep daemon if requested).

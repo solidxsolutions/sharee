@@ -2,7 +2,7 @@
 //! behind the loopback JSON bridge of `docs/ENGINE_BRIDGE_PROTOCOL.md`.
 //!
 //! * On Windows `main.rs` runs it as the headless `sharee-engine.exe`.
-//! * On Android `crates/mobile` runs it inside the app's foreground service.
+//! * On Android `backend/mobile` runs it inside the app's foreground service.
 
 pub mod app;
 pub mod bridge;

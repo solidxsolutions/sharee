@@ -10,7 +10,7 @@
   (to uninstall). "Sharee-Setup-<version>.exe /S" installs silently.
 
   -SkipFlutter reuses the Flutter release build in
-    apps\flutter\build\windows\x64\runner\Release if it is already there.
+    frontend\build\windows\x64\runner\Release if it is already there.
 #>
 param(
     [switch]$SkipFlutter
@@ -22,7 +22,7 @@ Set-Location $root
 $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
 
 # The Flutter UI first: the installer build embeds its output folder.
-$uiDir = Join-Path $root 'apps\flutter\build\windows\x64\runner\Release\sharee_ui.exe'
+$uiDir = Join-Path $root 'frontend\build\windows\x64\runner\Release\sharee_ui.exe'
 if (-not $SkipFlutter -or -not (Test-Path $uiDir)) {
     & powershell -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\build-ui.ps1') -Release
     if ($LASTEXITCODE -ne 0) { throw 'flutter build failed' }

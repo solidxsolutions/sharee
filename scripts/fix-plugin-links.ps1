@@ -6,9 +6,9 @@
 # Dart reports junctions as links, so the Flutter tool accepts them.
 #
 # Run this after `flutter pub get` and before `flutter build/run --no-pub windows`
-# (targets the Flutter app in apps\flutter by default).
+# (targets the Flutter app in frontend by default).
 param(
-    [string]$ProjectRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'apps\flutter')
+    [string]$ProjectRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'frontend')
 )
 
 $manifest = Join-Path $ProjectRoot '.flutter-plugins-dependencies'

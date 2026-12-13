@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/platform-win", "crates/cli", "crates/setup", "crates/engine-daemon", "crates/platform-android", "crates/mobile"]
+members = ["backend/core", "backend/platform-win", "backend/cli", "backend/setup", "backend/engine-daemon", "backend/platform-android", "backend/mobile"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,10 +8,10 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
-sharee-core = { path = "crates/core" }
-sharee-platform-win = { path = "crates/platform-win" }
-sharee-platform-android = { path = "crates/platform-android" }
-sharee-daemon = { path = "crates/engine-daemon" }
+sharee-core = { path = "backend/core" }
+sharee-platform-win = { path = "backend/platform-win" }
+sharee-platform-android = { path = "backend/platform-android" }
+sharee-daemon = { path = "backend/engine-daemon" }
 
 anyhow = "1"
 tracing = "0.1"

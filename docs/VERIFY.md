@@ -1,7 +1,7 @@
 # Sharee Flutter UI — independent verification report
 
 Verifier: `flutter-verifier` (task-6). Date: 2026-12-09, 19:31–20:05 local.
-Build under test: `apps/flutter/build/windows/x64/runner/Debug/sharee_ui.exe`
+Build under test: `frontend/build/windows/x64/runner/Debug/sharee_ui.exe`
 (clean build at 19:33:51, sources last touched 19:28).
 Engine: `target/debug/sharee-engine.exe` (pid varies; see logs).
 Evidence: `target/flutter-verify/*` and the screenshots listed at the end.
@@ -17,8 +17,8 @@ exercised (no peer/daemon event available and capture windows were unstable).**
 ## 1. `flutter analyze` — PASS, 0 issues
 
 ```
-$ flutter analyze --no-pub          (from apps/flutter/)
-Analyzing apps\flutter...
+$ flutter analyze --no-pub          (from frontend/)
+Analyzing frontend...
 No issues found! (ran in 1.9s)
 exit code 0
 ```
@@ -29,13 +29,13 @@ exit code 0
 
 ## 2. Clean build from scratch — PASS
 
-Sequence (all from `apps/flutter/`, output in `target/flutter-verify/build.txt`):
+Sequence (all from `frontend/`, output in `target/flutter-verify/build.txt`):
 
 | step | result | time |
 |---|---|---|
 | `flutter clean` | exit 0 | 2.7 s |
 | `flutter pub get` | **exit 1**, but deps resolve: `Got dependencies!` + `Building with plugins requires symlink support` (known no-admin/Developer-Mode message; not new) | 4.6 s |
-| `powershell -File ..\..\scripts\fix-plugin-links.ps1` | exit 0, `linked rive_native -> ...\rive_native-0.1.11` (junction workaround) | — |
+| `powershell -File ..\scripts\fix-plugin-links.ps1` | exit 0, `linked rive_native -> ...\rive_native-0.1.11` (junction workaround) | — |
 | `flutter build windows --debug --no-pub` | **exit 0**, `Built build\windows\x64\runner\Debug\sharee_ui.exe`, **no warnings** | **68.9 s** (70.9 s measured end-to-end) |
 
 Artifacts: `sharee_ui.exe` 1,030,144 B; `flutter_windows.dll`; `rive_native.dll`

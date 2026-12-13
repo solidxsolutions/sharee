@@ -927,7 +927,7 @@ fn ui_exe(engine: &std::path::Path) -> Option<PathBuf> {
     let runner = dir
         .parent()?
         .parent()?
-        .join(r"apps\flutter\build\windows\x64\runner");
+        .join(r"frontend\build\windows\x64\runner");
     ["Release", "Debug"]
         .iter()
         .map(|b| runner.join(b).join("sharee_ui.exe"))

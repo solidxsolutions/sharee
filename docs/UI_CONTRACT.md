@@ -1,6 +1,6 @@
 # Sharee Flutter UI contract
 
-The new UI is a Flutter Windows app (`apps/flutter/`) that talks to the Rust engine
+The new UI is a Flutter Windows app (`frontend/`) that talks to the Rust engine
 through the bridge protocol in [`ENGINE_BRIDGE_PROTOCOL.md`](ENGINE_BRIDGE_PROTOCOL.md).
 
 **Read this file and the protocol file before writing code.** Everyone works in the
@@ -18,9 +18,9 @@ same workspace: touch **only the files listed as yours**.
   Windows build, run `powershell -File scripts\fix-plugin-links.ps1` (after `pub get`,
   from the repo root).
 * Build: `$env:PATH = "C:\Users\HP\AppData\Local\flutter\bin;$env:PATH"; flutter build windows --debug --no-pub`
-  (must be run from `apps/flutter/`).
+  (must be run from `frontend/`).
 * **Do not run `flutter run`** — the lead runs the app and captures screenshots.
-* Check your work with `flutter analyze` (run from `apps/flutter/`; ignore infos).
+* Check your work with `flutter analyze` (run from `frontend/`; ignore infos).
 
 ## Design language ("next level", macOS Tahoe inspired Liquid Glass)
 
@@ -53,7 +53,7 @@ same workspace: touch **only the files listed as yours**.
 | VISUALS | `lib/core/visual/aurora.dart`, `glass.dart`, `controls.dart`, `radar.dart`, `sparkline.dart`, `rive_hero.dart`, `noise.dart` |
 | PAGES | `lib/pages/nearby_page.dart`, `transfers_page.dart`, `history_page.dart`, `lib/pages/widgets/*.dart` |
 | SETTINGS | `lib/pages/settings_page.dart`, `lib/dialogs/*.dart` |
-| ENGINE | `crates/engine-daemon/**`, root `Cargo.toml` members |
+| ENGINE | `backend/engine-daemon/**`, root `Cargo.toml` members |
 
 `lib/main.dart` of the Flutter scaffold is replaced by FOUNDATION. Nobody else edits
 `pubspec.yaml`, `analysis_options.yaml`, or `windows/`.

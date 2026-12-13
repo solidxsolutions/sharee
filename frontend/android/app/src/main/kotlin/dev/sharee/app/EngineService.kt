@@ -34,7 +34,7 @@ import kotlin.concurrent.thread
 
 /**
  * Keeps the engine running, also while the app is not on screen, and carries out what
- * it asks for (see crates/platform-android).
+ * it asks for (see backend/platform-android).
  */
 class EngineService : Service() {
     companion object {

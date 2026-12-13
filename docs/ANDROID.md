@@ -5,10 +5,10 @@ phone and a PC speak the same protocol and show the same screens.
 
 ```
 ┌─ APK ────────────────────────────────────────────────────────────────┐
-│ Flutter UI (apps/flutter/lib)                                        │
+│ Flutter UI (frontend/lib)                                           │
 │    │ loopback TCP, the same JSON bridge as on Windows                │
 │    ▼                                                                 │
-│ libsharee.so (crates/mobile) = sharee-core + engine-daemon's library │
+│ libsharee.so (backend/mobile) = sharee-core + engine-daemon's library │
 │    ▲ JNI: Native.kt          │ events, JSON (platform-android)       │
 │    │                         ▼                                       │
 │ EngineService.kt: foreground service; radios, notifications, files   │
@@ -27,15 +27,15 @@ newer. `build-apk.ps1 -Emulator` makes an x86_64 APK instead.
 
 The APK is signed with the building computer's debug key. Android only updates an app
 in place when the key is the same, so build releases on one computer, or set up a
-signing key of your own in `apps/flutter/android/app/build.gradle.kts`.
+signing key of your own in `frontend/android/app/build.gradle.kts`.
 
 ## Where things are
 
 | Piece | What it does |
 |---|---|
-| `crates/mobile` | JNI entry points: start/stop the engine, hand it files, report beacons |
-| `crates/platform-android` | Same interface as `platform-win`; turns radio and notification calls into events for the service |
-| `crates/core/src/transfer/handles.rs` | Lets an open file descriptor be sent like a file on disk |
+| `backend/mobile` | JNI entry points: start/stop the engine, hand it files, report beacons |
+| `backend/platform-android` | Same interface as `platform-win`; turns radio and notification calls into events for the service |
+| `backend/core/src/transfer/handles.rs` | Lets an open file descriptor be sent like a file on disk |
 | `android/…/EngineService.kt` | Runs the engine and its event loop; keeps the phone awake during transfers |
 | `android/…/Radio.kt` | Bluetooth LE beacons, hosting and joining Wi-Fi Direct |
 | `android/…/Files.kt` | Opens picked/shared documents for the engine; opens received files |

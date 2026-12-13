@@ -1,6 +1,6 @@
 package dev.sharee.app
 
-/** The Rust engine (crates/mobile, libsharee.so). */
+/** The Rust engine (backend/mobile, libsharee.so). */
 object Native {
     init {
         System.loadLibrary("sharee")

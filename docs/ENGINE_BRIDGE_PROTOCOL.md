@@ -1,7 +1,7 @@
 # Engine ⇄ UI bridge protocol
 
 The Rust engine (sharee-core + sharee-platform-win) runs as a **headless daemon**
-(`sharee-engine.exe`, new crate `crates/engine-daemon`). The Flutter UI connects to it
+(`sharee-engine.exe`, new crate `backend/engine-daemon`). The Flutter UI connects to it
 over a **loopback TCP socket** and exchanges **newline-delimited JSON** (one JSON object
 per line, UTF-8, no pretty printing).
 

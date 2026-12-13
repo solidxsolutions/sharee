@@ -13,7 +13,7 @@ The transfer engine stays in Rust. The UI talks to it over a small JSON bridge.
 └────────────────────────────┘                                 │
                                                                ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  sharee-engine.exe  (crates/engine-daemon)                              │
+│  sharee-engine.exe  (backend/engine-daemon)                             │
 │  • owns Engine (discovery, TLS, transfers), radios, notifications,      │
 │    autostart, Explorer menu, firewall, dialogs, clipboard               │
 │  • writes %APPDATA%\Sharee\bridge.json {port, token, pid, version}      │
@@ -31,11 +31,11 @@ interrupting transfers — the daemon owns the state and streams full snapshots.
 ## Repository layout
 
 ```
-crates/
+backend/
   engine-daemon/        sharee-engine.exe — headless engine + UI bridge
   core/                 engine (unchanged)
   platform-win/         Windows integration (unchanged)
-apps/flutter/           the new UI
+frontend/              the new UI
   lib/
     main.dart           bootstrap + debug start-page hook (SHAREE_START_PAGE)
     app.dart            MaterialApp / themes
@@ -67,12 +67,12 @@ cargo build -p sharee-daemon
 #    -> target\debug\sharee-engine.exe
 
 # 2. Flutter UI
-cd apps\flutter
-powershell -ExecutionPolicy Bypass -File ..\..\scripts\build-ui.ps1
+cd frontend
+powershell -ExecutionPolicy Bypass -File ..\scripts\build-ui.ps1
 #    -> build\windows\x64\runner\Debug\sharee_ui.exe
 
 # 3. Run (two processes)
-start ..\..\target\debug\sharee-engine.exe     # headless engine + bridge
+start ..\target\debug\sharee-engine.exe     # headless engine + bridge
 start build\windows\x64\runner\Debug\sharee_ui.exe
 ```
 

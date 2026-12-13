@@ -11,7 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Join-Path (Split-Path -Parent $PSScriptRoot) 'apps\flutter'
+$root = Join-Path (Split-Path -Parent $PSScriptRoot) 'frontend'
 $flutter = Join-Path $env:LOCALAPPDATA 'flutter\bin\flutter.bat'
 if (-not (Test-Path $flutter)) {
     throw "Flutter SDK not found at $flutter"
