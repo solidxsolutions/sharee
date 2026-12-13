@@ -7,7 +7,7 @@
   Needs Flutter, Android Studio with the NDK, and the Rust targets named in
   build-android-lib.ps1.
 #>
-param([switch]$Emulator) # x86_64 only, left in flutter_app\build (for the emulator)
+param([switch]$Emulator) # x86_64 only, left in apps\flutter\build (for the emulator)
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -20,12 +20,12 @@ if (-not $flutter) { $flutter = Join-Path $env:LOCALAPPDATA 'flutter\bin\flutter
 if (-not (Test-Path $flutter)) { throw 'Flutter was not found' }
 
 # Only the engines for this APK: the Gradle build packs everything in jniLibs.
-$jni = Join-Path $root 'flutter_app\android\app\src\main\jniLibs'
+$jni = Join-Path $root 'apps\flutter\android\app\src\main\jniLibs'
 if (Test-Path $jni) { Remove-Item $jni -Recurse -Force }
 $abi = if ($Emulator) { @('x86_64') } else { @('arm64-v8a', 'armeabi-v7a') }
 & (Join-Path $PSScriptRoot 'build-android-lib.ps1') -Abi $abi
 
-Set-Location (Join-Path $root 'flutter_app')
+Set-Location (Join-Path $root 'apps\flutter')
 $platforms = if ($Emulator) { 'android-x64' } else { 'android-arm64,android-arm' }
 $ErrorActionPreference = 'Continue' # progress on stderr is not a failure
 & $flutter build apk --release --target-platform $platforms

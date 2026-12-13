@@ -5,7 +5,7 @@ phone and a PC speak the same protocol and show the same screens.
 
 ```
 ┌─ APK ────────────────────────────────────────────────────────────────┐
-│ Flutter UI (flutter_app/lib)                                         │
+│ Flutter UI (apps/flutter/lib)                                        │
 │    │ loopback TCP, the same JSON bridge as on Windows                │
 │    ▼                                                                 │
 │ libsharee.so (crates/mobile) = sharee-core + engine-daemon's library │
@@ -27,7 +27,7 @@ newer. `build-apk.ps1 -Emulator` makes an x86_64 APK instead.
 
 The APK is signed with the building computer's debug key. Android only updates an app
 in place when the key is the same, so build releases on one computer, or set up a
-signing key of your own in `flutter_app/android/app/build.gradle.kts`.
+signing key of your own in `apps/flutter/android/app/build.gradle.kts`.
 
 ## Where things are
 

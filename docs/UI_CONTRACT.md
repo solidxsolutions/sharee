@@ -1,7 +1,7 @@
 # Sharee Flutter UI contract
 
-The new UI is a Flutter Windows app (`flutter_app/`) that talks to the Rust engine
-through the bridge protocol in [`docs/ENGINE_BRIDGE_PROTOCOL.md`](../docs/ENGINE_BRIDGE_PROTOCOL.md).
+The new UI is a Flutter Windows app (`apps/flutter/`) that talks to the Rust engine
+through the bridge protocol in [`ENGINE_BRIDGE_PROTOCOL.md`](ENGINE_BRIDGE_PROTOCOL.md).
 
 **Read this file and the protocol file before writing code.** Everyone works in the
 same workspace: touch **only the files listed as yours**.
@@ -15,11 +15,12 @@ same workspace: touch **only the files listed as yours**.
   * `import 'package:flutter/widgets.dart';`            ← core widgets (Column, Text, AnimatedContainer…)
   * `package:flutter/material.dart` still exists but is deprecated — do not use it.
 * Native plugins need symlinks; the project uses junctions instead. Before any
-  Windows build, run `powershell -File tool/fix_plugin_links.ps1` (after `pub get`).
+  Windows build, run `powershell -File scripts\fix-plugin-links.ps1` (after `pub get`,
+  from the repo root).
 * Build: `$env:PATH = "C:\Users\HP\AppData\Local\flutter\bin;$env:PATH"; flutter build windows --debug --no-pub`
-  (must be run from `flutter_app/`).
+  (must be run from `apps/flutter/`).
 * **Do not run `flutter run`** — the lead runs the app and captures screenshots.
-* Check your work with `flutter analyze` (run from `flutter_app/`; ignore infos).
+* Check your work with `flutter analyze` (run from `apps/flutter/`; ignore infos).
 
 ## Design language ("next level", macOS Tahoe inspired Liquid Glass)
 

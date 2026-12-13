@@ -6,8 +6,8 @@
 # started the daemon) stops it cleanly and verifies bridge.json is removed.
 #
 # Usage (from the repository root):
-#   powershell -ExecutionPolicy Bypass -File crates\engine-daemon\test-bridge.ps1
-#   powershell ... -File crates\engine-daemon\test-bridge.ps1 -Exe target\debug\sharee-engine.exe
+#   powershell -ExecutionPolicy Bypass -File scripts\test-bridge.ps1
+#   powershell ... -File scripts\test-bridge.ps1 -Exe target\debug\sharee-engine.exe
 #
 # ASCII only, no admin rights needed.
 
@@ -30,7 +30,7 @@ function Write-Pass([string]$message) {
 
 # ---------------------------------------------------------------- locate the daemon
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if ([string]::IsNullOrEmpty($Exe)) {
     $Exe = Join-Path $repoRoot "target\debug\sharee-engine.exe"
 }

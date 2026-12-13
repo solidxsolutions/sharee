@@ -21,7 +21,7 @@ Protocol: [`docs/ENGINE_BRIDGE_PROTOCOL.md`](../../docs/ENGINE_BRIDGE_PROTOCOL.m
 | `src/bridge.rs` | TCP bridge: `bridge.json`, auth handshake, per-command dispatch, ~80 ms debounced `state` pushes plus `toast` events |
 | `src/dialogs.rs` | rfd native pickers (off the async runtime, COM initialised) and the arboard clipboard |
 | `src/tests.rs` | unit tests for the pure state/settings JSON mapping |
-| `test-bridge.ps1` | end-to-end smoke test for the bridge |
+| `scripts/test-bridge.ps1` | end-to-end smoke test for the bridge |
 
 ## Build & run
 
@@ -52,7 +52,7 @@ PID) is removed and replaced.
 ## Test the bridge
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File crates\engine-daemon\test-bridge.ps1
+powershell -ExecutionPolicy Bypass -File scripts\test-bridge.ps1
 ```
 
 The script starts `target\debug\sharee-engine.exe` itself when no daemon is running (and

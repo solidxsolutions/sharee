@@ -5,9 +5,10 @@
 # enable Developer Mode (no admin rights), *directory junctions* work instead:
 # Dart reports junctions as links, so the Flutter tool accepts them.
 #
-# Run this after `flutter pub get` and before `flutter build/run --no-pub windows`.
+# Run this after `flutter pub get` and before `flutter build/run --no-pub windows`
+# (targets the Flutter app in apps\flutter by default).
 param(
-    [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot)
+    [string]$ProjectRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'apps\flutter')
 )
 
 $manifest = Join-Path $ProjectRoot '.flutter-plugins-dependencies'

@@ -2,7 +2,7 @@
 //!
 //! Notifications, Bluetooth and Wi-Fi Direct are Java APIs, so this crate does not call
 //! the system itself: it queues events ([`host`]) that the Kotlin service
-//! (`flutter_app/android`) carries out, and receives the results from it.
+//! (`apps/flutter/android`) carries out, and receives the results from it.
 #![cfg(target_os = "android")]
 
 pub mod autostart;

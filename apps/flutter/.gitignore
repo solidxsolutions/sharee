@@ -27,11 +27,19 @@ migrate_working_dir/
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
 /build/
 /coverage/
+
+# Flutter 3.50+ writes these pub/build artifacts to the project root
+/dartdev/
+/flutter_build/
+/package_config.json
+/package_graph.json
+/version
 
 # Symbolication related
 app.*.symbols

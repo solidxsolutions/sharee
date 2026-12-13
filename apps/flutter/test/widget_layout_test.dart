@@ -1,7 +1,7 @@
 // Layout regression suite: renders the whole app with filled demo data at
 // several window sizes in both appearances and across all pages. Any RenderFlex
 // overflow, missing asset, or render exception fails the test — this is the
-// automated companion to the manual visual audit (flutter_app/AUDIT.md).
+// automated companion to the manual visual audit (apps/flutter/AUDIT.md).
 //
 // NOTE: the app runs continuous animations (aurora, radar, orb heroes), so these
 // tests pump fixed durations instead of pumpAndSettle.

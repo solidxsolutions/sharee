@@ -35,7 +35,7 @@ crates/
   engine-daemon/        sharee-engine.exe — headless engine + UI bridge
   core/                 engine (unchanged)
   platform-win/         Windows integration (unchanged)
-flutter_app/            the new UI
+apps/flutter/           the new UI
   lib/
     main.dart           bootstrap + debug start-page hook (SHAREE_START_PAGE)
     app.dart            MaterialApp / themes
@@ -49,9 +49,9 @@ flutter_app/            the new UI
       visual/           aurora, glass, controls, radar, sparkline, noise
     pages/              nearby_page, transfers_page, history_page, settings_page
     dialogs/            incoming, text, compose, manual, invite, frame
-  tool/
-    build.ps1           pub get + plugin links + flutter build windows
-    fix_plugin_links.ps1 junction workaround for machines without Developer Mode
+scripts/
+  build-ui.ps1          pub get + plugin links + flutter build windows
+  fix-plugin-links.ps1  junction workaround for machines without Developer Mode
 docs/
   ENGINE_BRIDGE_PROTOCOL.md   the wire protocol
 ```
@@ -67,12 +67,12 @@ cargo build -p sharee-daemon
 #    -> target\debug\sharee-engine.exe
 
 # 2. Flutter UI
-cd flutter_app
-powershell -ExecutionPolicy Bypass -File tool\build.ps1
+cd apps\flutter
+powershell -ExecutionPolicy Bypass -File ..\..\scripts\build-ui.ps1
 #    -> build\windows\x64\runner\Debug\sharee_ui.exe
 
 # 3. Run (two processes)
-start ..\target\debug\sharee-engine.exe        # headless engine + bridge
+start ..\..\target\debug\sharee-engine.exe     # headless engine + bridge
 start build\windows\x64\runner\Debug\sharee_ui.exe
 ```
 
@@ -87,9 +87,9 @@ and start-at-sign-in: use both to try things without touching your own Sharee.
 ### No Developer Mode? (no admin rights)
 
 Flutter creates symlinks for native plugins, which needs Developer Mode. On locked-down
-machines this repo uses directory **junctions** instead: `tool/fix_plugin_links.ps1`
+machines this repo uses directory **junctions** instead: `scripts/fix-plugin-links.ps1`
 reads `.flutter-plugins-dependencies` and creates junctions for every Windows plugin
-under `windows/flutter/ephemeral/.plugin_symlinks`. `tool/build.ps1` runs it
+under `windows/flutter/ephemeral/.plugin_symlinks`. `scripts/build-ui.ps1` runs it
 automatically. Flutter's `pub get` itself still prints a symlink warning on such
 machines — dependencies are resolved anyway; use `--no-pub` builds after that.
 
@@ -113,7 +113,7 @@ machines — dependencies are resolved anyway; use `--no-pub` builds after that.
 * `SHAREE_START_PAGE=0..3` — open Nearby/Transfers/History/Settings on startup
   (debug builds, used for screenshots).
 * Window size 1240×780, minimum 980×640 (C++ runner).
-* `tool/build.ps1` / `target/run-flutter.ps1` (from the repo root) automate
+* `scripts/build-ui.ps1` / `scripts/run-flutter.ps1` (from the repo root) automate
   build + launch + DPI-correct screenshots used during development.
 
 ## How files get sent

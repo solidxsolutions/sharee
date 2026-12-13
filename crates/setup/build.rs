@@ -7,7 +7,7 @@
 //!   sharee-engine.exe, sharee-cli.exe — single exes, from SHAREE_PAYLOAD_DIR
 //!                                     (default ../../target/release)
 //!   ui.tree                            — the Flutter app folder, from SHAREE_UI_DIR
-//!                                     (default ../../flutter_app/build/windows/x64/runner/Release)
+//!                                     (default ../../apps/flutter/build/windows/x64/runner/Release)
 
 #[path = "src/payload.rs"]
 mod payload;
@@ -43,7 +43,7 @@ fn main() {
     // The Flutter UI: exe + DLLs + data/, packed as one tree blob.
     let ui_dir = std::env::var("SHAREE_UI_DIR")
         .map(|p| absolutize(PathBuf::from(&p)))
-        .unwrap_or_else(|_| root.join("flutter_app/build/windows/x64/runner/Release"));
+        .unwrap_or_else(|_| root.join("apps/flutter/build/windows/x64/runner/Release"));
     println!("cargo:rerun-if-changed={}", ui_dir.display());
     let ui = match payload::read_tree(&ui_dir) {
         Ok(Some(tree)) => {
@@ -58,7 +58,7 @@ fn main() {
         }
         Ok(None) => {
             println!(
-                "cargo:warning=installer: Flutter UI not found in {} (build it with flutter_app\\tool\\build.ps1 -Release), building without the UI",
+                "cargo:warning=installer: Flutter UI not found in {} (build it with scripts\\build-ui.ps1 -Release), building without the UI",
                 ui_dir.display()
             );
             Vec::new()

@@ -1,6 +1,6 @@
 <#
   Compiles the Rust engine for Android and puts libsharee.so where the Flutter app's
-  Gradle build picks it up (flutter_app\android\app\src\main\jniLibs).
+  Gradle build picks it up (apps\flutter\android\app\src\main\jniLibs).
 
     powershell -ExecutionPolicy Bypass -File scripts\build-android-lib.ps1 [-Debug] [-Abi arm64-v8a]
 
@@ -51,7 +51,7 @@ foreach ($a in $Abi) {
     $ErrorActionPreference = 'Stop'
     if ($code -ne 0) { throw "cargo build failed for $triple" }
 
-    $out = Join-Path $root "flutter_app\android\app\src\main\jniLibs\$a"
+    $out = Join-Path $root "apps\flutter\android\app\src\main\jniLibs\$a"
     New-Item -ItemType Directory -Force $out | Out-Null
     Copy-Item "target\$triple\$mode\libsharee.so" $out -Force
 }
