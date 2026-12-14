@@ -73,7 +73,7 @@ class HistoryPage extends StatelessWidget {
             AppSpace.xl,
           ),
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
+              duration: motionDuration(context, 240),
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               child: history.isEmpty

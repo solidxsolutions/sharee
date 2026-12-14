@@ -12,6 +12,8 @@ import 'package:provider/provider.dart';
 import 'package:sharee_ui/app.dart';
 import 'package:sharee_ui/core/platform.dart';
 import 'package:sharee_ui/core/state.dart';
+import 'package:sharee_ui/core/visual/controls.dart';
+import 'package:sharee_ui/core/visual/glass.dart';
 
 const List<Size> _sizes = <Size>[
   Size(1600, 900),
@@ -55,6 +57,27 @@ Future<AppState> _demoState(WidgetTester tester, int theme) async {
 }
 
 void main() {
+  testWidgets('reduced motion stops shimmer and skips entrance animations', (
+    WidgetTester tester,
+  ) async {
+    Widget sample(bool reduce) => MediaQuery(
+      data: MediaQueryData(disableAnimations: reduce),
+      child: const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: GlassEntrance(child: AppProgressBar(indeterminate: true)),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(sample(false));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpWidget(sample(true));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
   testWidgets('every page renders with demo data at 3 sizes (light)', (
     WidgetTester tester,
   ) async {

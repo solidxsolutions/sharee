@@ -701,8 +701,9 @@ class _AppProgressBarState extends State<AppProgressBar>
   );
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     _syncShimmer();
   }
 
@@ -714,13 +715,15 @@ class _AppProgressBarState extends State<AppProgressBar>
     }
   }
 
+  bool _reduceMotion = false;
+
   void _syncShimmer() {
-    if (widget.indeterminate) {
-      _shimmer.repeat();
+    if (widget.indeterminate && !_reduceMotion) {
+      if (!_shimmer.isAnimating) _shimmer.repeat();
     } else {
       _shimmer
         ..stop()
-        ..value = 0;
+        ..value = widget.indeterminate ? 0.5 : 0;
     }
   }
 
@@ -740,14 +743,20 @@ class _AppProgressBarState extends State<AppProgressBar>
       height: height,
       width: double.infinity,
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _ProgressPainter(
-            value: value,
-            indeterminate: widget.indeterminate,
-            color: widget.color ?? palette.accent,
-            track: palette.track,
-            height: height,
-            phase: _shimmer,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: value),
+          duration: motionDuration(context, 160),
+          curve: Curves.easeOutCubic,
+          builder: (BuildContext context, double progress, Widget? child) =>
+              CustomPaint(
+            painter: _ProgressPainter(
+              value: progress,
+              indeterminate: widget.indeterminate,
+              color: widget.color ?? palette.accent,
+              track: palette.track,
+              height: height,
+              phase: _shimmer,
+            ),
           ),
         ),
       ),

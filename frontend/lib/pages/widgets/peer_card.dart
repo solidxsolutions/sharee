@@ -122,6 +122,7 @@ class PeerCard extends StatelessWidget {
                   size: 34,
                   onPressed: peer.busy ? null : onSendFolder,
                 ),
+                const SizedBox(width: 5),
                 IconCircleButton(
                   icon: Icons.chat_bubble_outline_rounded,
                   tooltip: 'Send text',

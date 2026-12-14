@@ -93,7 +93,7 @@ class NearbyPage extends StatelessWidget {
             AppSpace.s,
           ),
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
+              duration: motionDuration(context, 240),
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               child: peers.isEmpty
@@ -184,19 +184,21 @@ class _PeerGrid extends StatelessWidget {
               runSpacing: gap,
               children: <Widget>[
                 for (final Peer peer in peers)
-                  SizedBox(
-                    width: cardWidth,
-                    child: PeerCard(
-                      key: ValueKey<String>(peer.id),
-                      peer: peer,
-                      staged: staged,
-                      onSendStaged: () =>
-                          unawaited(state.sendStaged(peer.id)),
-                      onSendFiles: () =>
-                          unawaited(state.pickAndSendFiles(peer.id)),
-                      onSendFolder: () =>
-                          unawaited(state.pickAndSendFolder(peer.id)),
-                      onSendText: () => actions.openCompose(peer.id, peer.name),
+                  GlassEntrance(
+                    key: ValueKey<String>(peer.id),
+                    child: SizedBox(
+                      width: cardWidth,
+                      child: PeerCard(
+                        peer: peer,
+                        staged: staged,
+                        onSendStaged: () =>
+                            unawaited(state.sendStaged(peer.id)),
+                        onSendFiles: () =>
+                            unawaited(state.pickAndSendFiles(peer.id)),
+                        onSendFolder: () =>
+                            unawaited(state.pickAndSendFolder(peer.id)),
+                        onSendText: () => actions.openCompose(peer.id, peer.name),
+                      ),
                     ),
                   ),
               ],

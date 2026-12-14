@@ -78,13 +78,7 @@ class DialogFrame extends StatelessWidget {
 
     final VoidCallback? dismiss = onDismiss;
 
-    final Widget sheet = TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOutCubic,
-      builder: (BuildContext context, double t, Widget? child) {
-        return Opacity(opacity: t.clamp(0.0, 1.0), child: child);
-      },
+    final Widget sheet = GlassEntrance(
       child: GlassPanel(
         radius: AppRadius.l,
         blur: 22,

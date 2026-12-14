@@ -195,14 +195,14 @@ class _RadarPainter extends CustomPainter {
       ..shader = ui.Gradient.linear(lens.topLeft, lens.bottomRight, <Color>[
         const Color(0x38FFFFFF), color.withValues(alpha: 0.06),
         const Color(0x16FFFFFF),
-      ]));
+      ], const <double>[0, 0.52, 1]));
     canvas.drawOval(lens.deflate(0.75), Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5
       ..shader = ui.Gradient.linear(lens.topLeft, lens.bottomRight, <Color>[
         const Color(0xA8FFFFFF), color.withValues(alpha: 0.04),
         const Color(0x55FFFFFF),
-      ]));
+      ], const <double>[0, 0.62, 1]));
 
     // 2. Faint static range rings.
     for (int i = 0; i < _staticRings.length; i++) {

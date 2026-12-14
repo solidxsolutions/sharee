@@ -11,6 +11,12 @@
 
 import 'package:material_ui/material_ui.dart';
 
+/// Respect the system motion preference for UI transitions.
+Duration motionDuration(BuildContext context, int milliseconds) =>
+    (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+        ? Duration.zero
+        : Duration(milliseconds: milliseconds);
+
 /// Spaces used for padding/gaps. Matches the macOS-ish rhythm of the Slint UI.
 class AppSpace {
   const AppSpace._();

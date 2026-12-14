@@ -811,7 +811,9 @@ class _TabBar extends StatelessWidget {
               semanticButton: true,
               builder: (BuildContext context, InteractionState state) {
                 final bool on = i == selected;
-                return Container(
+                return AnimatedContainer(
+                  duration: motionDuration(context, 200),
+                  curve: Curves.easeOutCubic,
                   padding: EdgeInsets.symmetric(
                     horizontal: isNarrow(context) ? 10 : 15,
                     vertical: onAndroid ? 10 : 8,

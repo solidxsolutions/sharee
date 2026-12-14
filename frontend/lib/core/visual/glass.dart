@@ -15,6 +15,32 @@ import 'package:flutter/widgets.dart';
 import '../theme.dart';
 import 'noise.dart';
 
+/// A short lift and fade when a surface first appears.
+class GlassEntrance extends StatelessWidget {
+  const GlassEntrance({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final Duration duration = motionDuration(context, 300);
+    if (duration == Duration.zero) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (BuildContext context, double t, Widget? child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 10 * (1 - t)),
+          child: Transform.scale(scale: 0.965 + 0.035 * t, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 /// A frosted glass panel.
 ///
 /// ```dart

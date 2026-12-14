@@ -82,10 +82,7 @@ void main() {
       image.dispose();
     });
     debugDisableShadows = true;
-    final Object? error = tester.takeException();
-    if (error != null) {
-      debugPrint('RENDER ERROR in $name: $error');
-    }
+    expect(tester.takeException(), isNull, reason: 'Render error in $name');
   }
 
   Future<AppState> open(WidgetTester tester, Size size, int theme) async {

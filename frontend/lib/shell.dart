@@ -581,18 +581,40 @@ class _BottomNav extends StatelessWidget {
         radius: AppRadius.pill,
         blur: 20,
         padding: const EdgeInsets.all(5),
-        child: Row(
+        child: Stack(
           children: <Widget>[
-            for (int i = 0; i < _items.length; i++)
-              Expanded(
-                child: Pressable(
-                  onTap: () => state.setPage(i),
-                  semanticLabel: _items[i].$2,
-                  semanticButton: true,
-                  builder: (BuildContext context, InteractionState _) =>
-                      _item(context, palette, i),
+            Positioned.fill(
+              child: AnimatedAlign(
+                duration: motionDuration(context, 310),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment(-1 + 2 * state.page / (_items.length - 1), 0),
+                child: FractionallySizedBox(
+                  widthFactor: 1 / _items.length,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.accentSoft,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(color: palette.glassBorder),
+                    ),
+                  ),
                 ),
               ),
+            ),
+            Row(
+              children: <Widget>[
+                for (int i = 0; i < _items.length; i++)
+                  Expanded(
+                    child: Pressable(
+                      onTap: () => state.setPage(i),
+                      semanticLabel: _items[i].$2,
+                      semanticButton: true,
+                      builder: (BuildContext context, InteractionState _) =>
+                          _item(context, palette, i),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -602,12 +624,7 @@ class _BottomNav extends StatelessWidget {
   Widget _item(BuildContext context, AppPalette palette, int i) {
     final bool selected = state.page == i;
     final int badge = i == 1 ? state.activeCount : 0;
-    return Container(
-      decoration: BoxDecoration(
-        color: selected ? palette.accentSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-        border: Border.all(color: selected ? palette.glassBorder : Colors.transparent),
-      ),
+    return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -734,7 +751,9 @@ class _NavItem extends StatelessWidget {
       onTap: onTap,
       semanticLabel: label,
       semanticButton: true,
-      builder: (BuildContext context, InteractionState state) => Container(
+      builder: (BuildContext context, InteractionState state) => AnimatedContainer(
+        duration: motionDuration(context, 180),
+        curve: Curves.easeOutCubic,
         height: 42,
         padding: const EdgeInsets.symmetric(horizontal: 13),
         decoration: BoxDecoration(
@@ -920,7 +939,7 @@ class _PageArea extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRect(
       child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 180),
+        duration: motionDuration(context, 280),
         // The old page goes at once; two pages fading over each other ghost.
         reverseDuration: Duration.zero,
         switchInCurve: Curves.easeOutCubic,
@@ -935,15 +954,13 @@ class _PageArea extends StatelessWidget {
           );
         },
         transitionBuilder: (Widget child, Animation<double> animation) {
-          final Animation<double> curve =
-              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
           return FadeTransition(
-            opacity: curve,
+            opacity: animation,
             child: SlideTransition(
               position: Tween<Offset>(
-                begin: const Offset(0, 0.015),
+                begin: const Offset(0, 0.025),
                 end: Offset.zero,
-              ).animate(curve),
+              ).animate(animation),
               child: child,
             ),
           );
@@ -976,7 +993,8 @@ class _ToastOverlay extends StatelessWidget {
           : AppSpace.xl,
       child: IgnorePointer(
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
+          duration: motionDuration(context, 220),
+          reverseDuration: motionDuration(context, 160),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
           transitionBuilder: (Widget child, Animation<double> animation) {
@@ -986,7 +1004,7 @@ class _ToastOverlay extends StatelessWidget {
                 position: Tween<Offset>(
                   begin: const Offset(0, 0.18),
                   end: Offset.zero,
-                ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+                ).animate(animation),
                 child: child,
               ),
             );
