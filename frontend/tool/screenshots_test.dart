@@ -96,6 +96,12 @@ void main() {
     state.debugInstallDemoData();
     await state.setSetting('theme', theme);
     await tester.pump(const Duration(seconds: 4));
+    // Decode the logo on the real event loop before the first captured frame.
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => precacheImage(
+          const AssetImage('assets/sharee.png'),
+          tester.element(find.byType(SizedBox)),
+        ));
     await tester.pumpWidget(RepaintBoundary(
       key: boundary,
       child: ChangeNotifierProvider<AppState>.value(

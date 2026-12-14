@@ -37,8 +37,7 @@ if ($LASTEXITCODE -ne 0) { throw 'installer build failed' }
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 $dist = Join-Path $root 'dist'
-Remove-Item (Join-Path $dist "Sharee-Setup-*.exe") -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $out = Join-Path $dist "Sharee-Setup-$version.exe"
-Copy-Item target\release\sharee-setup.exe $out
+Copy-Item target\release\sharee-setup.exe $out -Force
 Write-Host ("Created {0} ({1:N1} MB)" -f $out, ((Get-Item $out).Length / 1MB))
