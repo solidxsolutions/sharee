@@ -1,7 +1,7 @@
 name: sharee_ui
 description: "Sharee — fast, private, offline file sharing between Windows PCs and Android phones. Flutter UI."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ^3.14.0
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.0.0
+  cupertino_ui: ^1.1.8
   cupertino_icons: ^1.0.8
   # State management.
   provider: ^6.1.5
@@ -23,6 +24,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/sharee.png
   fonts:
     # Apple-style typography: Inter is the metric-compatible stand-in for SF
     # Pro (licensed for Apple platforms only); Inter Display mirrors SF Pro

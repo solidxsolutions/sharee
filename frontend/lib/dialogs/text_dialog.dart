@@ -5,8 +5,9 @@
 // `AppState.text`, closes through `AppState.closeText`, copies through
 // `AppState.copyToClipboard`.
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons, SelectableText;
+import 'package:material_ui/material_ui.dart' show SelectableText;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
@@ -65,7 +66,7 @@ class TextDialog extends StatelessWidget {
               const SizedBox(width: AppSpace.s),
               PushButton(
                 label: 'Copy',
-                icon: Icons.copy,
+                icon: CupertinoIcons.doc_on_doc,
                 kind: PushButtonKind.primary,
                 onPressed: () =>
                     context.read<AppState>().copyToClipboard(request.body),

@@ -7,8 +7,8 @@
 
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
@@ -73,7 +73,7 @@ class TransfersPage extends StatelessWidget {
                       child: PageEmptyState(
                         title: 'No transfers yet',
                         message: 'Files you send or receive show up here.',
-                        icon: Icons.swap_horiz_rounded,
+                        icon: CupertinoIcons.arrow_right_arrow_left,
                       ),
                     )
                   : SizedBox.expand(

@@ -7,8 +7,8 @@
 // by the can_open / can_resend flags. Hovering highlights the row with a
 // custom 120 ms AnimatedContainer wash (no Material InkWell).
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icon, Icons;
 
 import '../../core/models.dart';
 import '../../core/platform.dart';
@@ -68,7 +68,7 @@ class _HistoryRowState extends State<HistoryRow> {
                 color: item.ok ? palette.track : palette.dangerSoft,
               ),
               child: Icon(
-                item.incoming ? Icons.download_rounded : Icons.upload_rounded,
+                item.incoming ? CupertinoIcons.arrow_down_to_line : CupertinoIcons.arrow_up_to_line,
                 size: 13,
                 color: item.ok ? palette.textSecondary : palette.danger,
               ),
@@ -115,7 +115,7 @@ class _HistoryRowState extends State<HistoryRow> {
               children: <Widget>[
                 if (item.canOpen && widget.onOpen != null)
                   IconCircleButton(
-                    icon: Icons.open_in_new_rounded,
+                    icon: CupertinoIcons.arrow_up_right_square,
                     tooltip: 'Open',
                     size: 28,
                     onPressed: widget.onOpen,
@@ -123,7 +123,7 @@ class _HistoryRowState extends State<HistoryRow> {
                 if (item.canOpen && widget.onShow != null && !onAndroid) ...<Widget>[
                   const SizedBox(width: 2),
                   IconCircleButton(
-                    icon: Icons.folder_open_rounded,
+                    icon: CupertinoIcons.folder,
                     tooltip: 'Show in folder',
                     size: 28,
                     onPressed: widget.onShow,
@@ -132,7 +132,7 @@ class _HistoryRowState extends State<HistoryRow> {
                 if (item.canResend && widget.onResend != null) ...<Widget>[
                   const SizedBox(width: 2),
                   IconCircleButton(
-                    icon: Icons.send_rounded,
+                    icon: CupertinoIcons.paperplane,
                     tooltip: 'Send again',
                     size: 28,
                     onPressed: widget.onResend,

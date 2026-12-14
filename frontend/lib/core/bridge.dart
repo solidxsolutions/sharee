@@ -230,7 +230,7 @@ class BridgeClient {
       final Map<String, dynamic> info = jsonObject(jsonDecode(raw));
       final int port = jsonInt(info['port']);
       final String token = jsonString(info['token']);
-      final String version = jsonString(info['version'], '0.1.0');
+      final String version = jsonString(info['version'], '0.1.1');
       if (port <= 0 || token.isEmpty) {
         return _connectFailed('bridge.json is invalid');
       }

@@ -7,8 +7,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icon, Icons;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
@@ -48,12 +48,12 @@ class NearbyPage extends StatelessWidget {
             actions: <Widget>[
               PushButton(
                 label: 'Add by IP',
-                icon: Icons.add,
+                icon: CupertinoIcons.plus,
                 onPressed: () => UiActions.of(context).openManual(),
               ),
               PushButton(
                 label: 'Choose files',
-                icon: Icons.upload,
+                icon: CupertinoIcons.arrow_up_doc,
                 kind: PushButtonKind.primary,
                 onPressed: () => unawaited(state.pickAndStage()),
               ),
@@ -223,7 +223,7 @@ class _StagedBar extends StatelessWidget {
     final AppPalette palette = AppPalette.of(context);
     final AppState state = context.read<AppState>();
     final List<Widget> label = <Widget>[
-          Icon(Icons.attach_file_rounded, size: 18, color: palette.accentText),
+          Icon(CupertinoIcons.paperclip, size: 18, color: palette.accentText),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -264,7 +264,7 @@ class _StagedBar extends StatelessWidget {
           ),
     ];
     final Widget close = IconCircleButton(
-            icon: Icons.close_rounded,
+            icon: CupertinoIcons.xmark,
             tooltip: 'Don’t send',
             onPressed: () => unawaited(state.clearStaged()),
           );
@@ -365,7 +365,7 @@ class _RadarCenter extends StatelessWidget {
                 border: Border.all(color: palette.glassBorder),
               ),
               child: Icon(
-                Icons.wifi_tethering,
+                CupertinoIcons.antenna_radiowaves_left_right,
                 size: 12,
                 color: palette.accentText,
               ),
@@ -402,7 +402,7 @@ class _WarningBanner extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.m, vertical: 10),
       child: Row(
         children: <Widget>[
-          Icon(Icons.warning_amber_rounded, size: 15, color: palette.warning),
+          Icon(CupertinoIcons.exclamationmark_triangle, size: 15, color: palette.warning),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
@@ -444,7 +444,7 @@ class _RadioFooter extends StatelessWidget {
       child: Row(
         children: <Widget>[
           Icon(
-            Icons.info_outline_rounded,
+            CupertinoIcons.info_circle,
             size: 12,
             color: palette.textTertiary,
           ),

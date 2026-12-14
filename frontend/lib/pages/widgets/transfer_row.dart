@@ -3,8 +3,8 @@
 // File and peer information sits beside the actions. Progress and verification
 // details use the full width so they stay readable on phones.
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icon, Icons;
 
 import '../../core/models.dart';
 import '../../core/platform.dart';
@@ -67,16 +67,16 @@ class TransferRow extends StatelessWidget {
         ? palette.warningSoft
         : palette.accentSoft;
     final IconData glyph = item.failed
-        ? Icons.warning_amber_rounded
+        ? CupertinoIcons.exclamationmark_triangle
         : item.done
-        ? Icons.check_rounded
+        ? CupertinoIcons.checkmark
         : stopped
-        ? Icons.block_rounded
+        ? CupertinoIcons.nosign
         : item.paused
-        ? Icons.pause_rounded
+        ? CupertinoIcons.pause_fill
         : item.incoming
-        ? Icons.download_rounded
-        : Icons.upload_rounded;
+        ? CupertinoIcons.arrow_down_to_line
+        : CupertinoIcons.arrow_up_to_line;
     final Color progressColor = item.failed
         ? palette.danger
         : item.done
@@ -87,37 +87,37 @@ class TransferRow extends StatelessWidget {
 
     final List<Widget> actions = <Widget>[
       if (item.active && item.canPause && onPause != null)
-        IconCircleButton(icon: Icons.pause_rounded, tooltip: 'Pause', onPressed: onPause),
+        IconCircleButton(icon: CupertinoIcons.pause_fill, tooltip: 'Pause', onPressed: onPause),
       if (item.paused && onResume != null)
         IconCircleButton(
-          icon: Icons.play_arrow_rounded,
+          icon: CupertinoIcons.play_fill,
           tooltip: 'Resume',
           tint: palette.accent,
           onPressed: onResume,
         ),
       if (item.failed && !item.incoming && onResume != null)
         IconCircleButton(
-          icon: Icons.refresh_rounded,
+          icon: CupertinoIcons.arrow_clockwise,
           tooltip: 'Try again',
           tint: palette.accent,
           onPressed: onResume,
         ),
       if (item.done && item.incoming && onOpen != null)
         IconCircleButton(
-          icon: onAndroid ? Icons.open_in_new_rounded : Icons.folder_open_rounded,
+          icon: onAndroid ? CupertinoIcons.arrow_up_right_square : CupertinoIcons.folder,
           tooltip: onAndroid ? 'Open' : 'Show in folder',
           tint: palette.accent,
           onPressed: onOpen,
         ),
       if (item.active && onCancel != null)
         IconCircleButton(
-          icon: Icons.close_rounded,
+          icon: CupertinoIcons.xmark,
           tooltip: 'Cancel',
           tint: palette.danger,
           onPressed: onCancel,
         ),
       if (!item.active && onDismiss != null)
-        IconCircleButton(icon: Icons.close_rounded, tooltip: 'Dismiss', onPressed: onDismiss),
+        IconCircleButton(icon: CupertinoIcons.xmark, tooltip: 'Dismiss', onPressed: onDismiss),
     ];
 
     // Only running and paused transfers show a progress bar.

@@ -31,7 +31,7 @@ class _DemoData {
     id: '5d2a91c4e7b3a80f',
     fingerprint: '5D2A 20CD 7B14 9E66',
     port: 47798,
-    version: '0.1.0',
+    version: '0.1.1',
   );
 
   static const List<Peer> peers = <Peer>[
@@ -284,7 +284,7 @@ class AppState extends ChangeNotifier {
   String get deviceName => _device?.name ?? _settings?.deviceName ?? 'This device';
 
   /// Engine/UI version, shown in the settings footer.
-  String get version => _device?.version ?? '0.1.0';
+  String get version => _device?.version ?? '0.1.1';
 
   void setPage(int value) {
     final int next = value.clamp(0, 3);

@@ -21,9 +21,10 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons, Tooltip;
+import 'package:material_ui/material_ui.dart' show Tooltip;
 
 import '../platform.dart';
 import '../theme.dart';
@@ -198,8 +199,8 @@ Color _sink(Color base, double amount) =>
 ///   title: 'Nearby',
 ///   subtitle: '3 devices nearby — click one to send files',
 ///   actions: <Widget>[
-///     PushButton(label: 'Add by IP', icon: Icons.add, onPressed: addManual),
-///     PushButton(label: 'Choose files', icon: Icons.upload,
+///     PushButton(label: 'Add by IP', icon: CupertinoIcons.plus, onPressed: addManual),
+///     PushButton(label: 'Choose files', icon: CupertinoIcons.arrow_up_doc,
 ///         kind: PushButtonKind.primary, onPressed: pickFiles),
 ///   ],
 /// )
@@ -311,9 +312,9 @@ enum PushButtonKind {
 /// A custom push button.
 ///
 /// ```dart
-/// PushButton(label: 'Send files', icon: Icons.upload,
+/// PushButton(label: 'Send files', icon: CupertinoIcons.arrow_up_doc,
 ///     kind: PushButtonKind.primary, onPressed: send);
-/// PushButton(label: 'Clear history', icon: Icons.delete,
+/// PushButton(label: 'Clear history', icon: CupertinoIcons.trash,
 ///     kind: PushButtonKind.ghost, compact: true, onPressed: clear);
 /// ```
 class PushButton extends StatelessWidget {
@@ -506,7 +507,7 @@ class _PushButtonSurface extends StatelessWidget {
 /// row actions such as pause / cancel / reveal.
 ///
 /// ```dart
-/// IconCircleButton(icon: Icons.pause, tooltip: 'Pause', onPressed: pause)
+/// IconCircleButton(icon: CupertinoIcons.pause_fill, tooltip: 'Pause', onPressed: pause)
 /// ```
 class IconCircleButton extends StatelessWidget {
   /// Creates a circular icon button.
@@ -596,7 +597,7 @@ class IconCircleButton extends StatelessWidget {
 /// A small glass capability tag, e.g. `LAN`, `Direct`, `BT`.
 ///
 /// ```dart
-/// TagPill(label: 'LAN', icon: Icons.wifi)
+/// TagPill(label: 'LAN', icon: CupertinoIcons.wifi)
 /// TagPill(label: 'Off', active: false)
 /// ```
 class TagPill extends StatelessWidget {
@@ -1180,7 +1181,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                       ),
                       const SizedBox(width: 5),
                       Icon(
-                        Icons.keyboard_arrow_down,
+                        CupertinoIcons.chevron_down,
                         size: 17,
                         color: Color.lerp(
                           palette.textTertiary,
@@ -1313,7 +1314,7 @@ class _DropdownOption extends StatelessWidget {
                 ),
                 if (selected) ...<Widget>[
                   const SizedBox(width: 8),
-                  Icon(Icons.check, size: 14, color: palette.accentText),
+                  Icon(CupertinoIcons.checkmark, size: 14, color: palette.accentText),
                 ],
               ],
             ),

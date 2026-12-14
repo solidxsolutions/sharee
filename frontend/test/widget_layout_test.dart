@@ -141,11 +141,21 @@ void main() {
       await _pumpApp(tester, state);
       expect(find.text('Nearby'), findsWidgets);
       await _visitPages(tester, state);
-      for (final String tab in <String>['General', 'Receiving', 'Connection', 'Security', 'Advanced']) {
+      for (final String tab in <String>['General', 'Receiving', 'Security']) {
         await tester.ensureVisible(find.text(tab).first);
         await tester.tap(find.text(tab).first);
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull, reason: 'settings tab $tab');
+        expect(find.text('Parallel streams'), findsNothing);
+        expect(find.text('Chunk size'), findsNothing);
+        if (tab == 'General') {
+          final Finder more = find.text('More options').first;
+          await tester.ensureVisible(more);
+          await tester.tap(more);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(find.text('Device ID'), findsOneWidget);
+        }
       }
       state.setPage(0);
       await state.pickAndStage();

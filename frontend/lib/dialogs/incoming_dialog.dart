@@ -10,8 +10,9 @@
 
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Colors, Icons;
+import 'package:material_ui/material_ui.dart' show Colors;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
@@ -177,7 +178,7 @@ class _TrustedBadge extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
-        Icon(Icons.shield_outlined, size: 13, color: palette.success),
+        Icon(CupertinoIcons.shield, size: 13, color: palette.success),
         const SizedBox(width: 6),
         Text(
           'Trusted device',
@@ -222,7 +223,7 @@ class _VerificationSection extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            Icon(Icons.shield_outlined, size: 11, color: palette.textSecondary),
+            Icon(CupertinoIcons.shield, size: 11, color: palette.textSecondary),
             const SizedBox(width: 6),
             Text(
               'Verification code',
@@ -307,7 +308,7 @@ class _CheckRowState extends State<_CheckRow> {
                   border: Border.all(color: border, width: 1.5),
                 ),
                 child: widget.value
-                    ? const Icon(Icons.check, size: 11, color: Colors.white)
+                    ? const Icon(CupertinoIcons.checkmark, size: 11, color: Colors.white)
                     : null,
               ),
               const SizedBox(width: 8),

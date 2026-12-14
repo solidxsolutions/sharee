@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::Deserialize;
 
-use sharee_core::{AppPaths, Engine, Settings, StartOptions};
+use sharee_core::{AppPaths, Engine, Settings};
 use sharee_engine::app::App;
 use sharee_engine::bridge::{self, BridgeHub};
 #[cfg(windows)]
@@ -229,7 +229,7 @@ fn run() -> Result<i32> {
         return Ok(2);
     }
 
-    let (engine, events) = match rt.block_on(Engine::start(paths.clone(), StartOptions::default()))
+    let (engine, events) = match rt.block_on(Engine::start_app(paths.clone()))
     {
         Ok(pair) => pair,
         Err(e) => {

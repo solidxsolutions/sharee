@@ -66,7 +66,7 @@ pub enum PreferredLink {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Compression {
-    /// On for slow links (Bluetooth), off for fast ones.
+    /// Probe a small sample before compressing a chunk.
     #[default]
     Auto,
     Off,
@@ -194,6 +194,16 @@ impl Settings {
         std::fs::rename(tmp, path)
     }
 
+    /// Ignore legacy desktop and mobile tuning overrides. Preserve discovery
+    /// permissions, upload caps, custom ports and all receiving preferences.
+    pub(crate) fn use_auto_transfer(&mut self) {
+        self.preferred_link = PreferredLink::Auto;
+        self.parallel_streams = 0;
+        self.chunk_size_mib = 1;
+        self.chunk_size_kib = 0;
+        self.compression = Compression::Auto;
+    }
+
     pub fn normalize(&mut self) {
         self.device_name = self.device_name.trim().chars().take(60).collect();
         if self.device_name.is_empty() {
@@ -266,6 +276,26 @@ mod tests {
         let s2 = Settings::load(&p);
         assert_eq!(s2.device_name, "Only name");
         assert_eq!(s2.tcp_port, 47800);
+    }
+
+    #[test]
+    fn auto_transfer_preserves_user_limits_and_radio_permissions() {
+        let mut s = Settings {
+            parallel_streams: 1,
+            chunk_size_mib: 16,
+            compression: Compression::Off,
+            preferred_link: PreferredLink::WifiDirect,
+            bandwidth_limit_mbs: 7,
+            wifi_direct_enabled: false,
+            ..Default::default()
+        };
+        s.use_auto_transfer();
+        assert_eq!(s.parallel_streams, 0);
+        assert_eq!(s.chunk_size(), 1 << 20);
+        assert_eq!(s.compression, Compression::Auto);
+        assert_eq!(s.preferred_link, PreferredLink::Auto);
+        assert_eq!(s.bandwidth_limit_mbs, 7);
+        assert!(!s.wifi_direct_enabled);
     }
 
     #[test]

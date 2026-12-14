@@ -1,8 +1,9 @@
 // One device card on the Nearby page: who it is, how it can be reached, and the
 // ways to send to it. Clicking the card sends files.
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icon, Icons, Tooltip;
+import 'package:material_ui/material_ui.dart' show Icon, Tooltip;
 
 import '../../core/models.dart';
 import '../../core/theme.dart';
@@ -87,7 +88,7 @@ class PeerCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Tooltip(
                   message: 'Trusted device',
-                  child: Icon(Icons.verified_user_outlined, size: 17,
+                  child: Icon(CupertinoIcons.checkmark_shield, size: 17,
                       color: palette.accentText, semanticLabel: 'Trusted device'),
                 ),
               ],
@@ -101,7 +102,7 @@ class PeerCard extends StatelessWidget {
           if (staged)
             PushButton(
               label: peer.busy ? 'Connecting…' : 'Send here',
-              icon: Icons.send_rounded,
+              icon: CupertinoIcons.paperplane,
               kind: PushButtonKind.primary,
               onPressed: peer.busy ? null : onSendStaged,
             )
@@ -111,20 +112,20 @@ class PeerCard extends StatelessWidget {
                 Expanded(
                   child: PushButton(
                     label: peer.busy ? 'Connecting…' : 'Send files',
-                    icon: Icons.upload_rounded,
+                    icon: CupertinoIcons.arrow_up_to_line,
                     onPressed: peer.busy ? null : onSendFiles,
                   ),
                 ),
                 const SizedBox(width: 6),
                 IconCircleButton(
-                  icon: Icons.create_new_folder_outlined,
+                  icon: CupertinoIcons.folder_badge_plus,
                   tooltip: 'Send a folder',
                   size: 34,
                   onPressed: peer.busy ? null : onSendFolder,
                 ),
                 const SizedBox(width: 5),
                 IconCircleButton(
-                  icon: Icons.chat_bubble_outline_rounded,
+                  icon: CupertinoIcons.bubble_left,
                   tooltip: 'Send text',
                   size: 34,
                   onPressed: peer.busy ? null : onSendText,

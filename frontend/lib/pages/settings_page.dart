@@ -1,4 +1,4 @@
-// Settings page: five tabs of grouped rows.
+// Settings page: essential controls with optional details.
 //
 // Every value is read from `AppState.settings` and written back immediately
 // through `AppState.setSetting(key, value)` with the keys of
@@ -6,10 +6,10 @@
 
 import 'dart:async';
 
-import 'package:flutter/services.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart'
-    show Icon, Icons, InputBorder, InputDecoration, TextField;
+    show Icon, InputBorder, InputDecoration, TextField;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
@@ -39,9 +39,7 @@ class _SettingsPageState extends State<SettingsPage> {
   static const List<String> _tabs = <String>[
     'General',
     'Receiving',
-    'Connection',
     'Security',
-    'Advanced',
   ];
 
   /// Remembered while the app runs, so coming back opens the same tab.
@@ -135,11 +133,10 @@ class _SettingsPageState extends State<SettingsPage> {
           _notificationsGroup(context, state, settings),
         ],
       2 => <Widget>[
+          _securityGroup(context, state, settings),
           _connectionsGroup(context, state, settings),
-          _performanceGroup(context, state, settings),
+          _historyGroup(context, state, settings),
         ],
-      3 => <Widget>[_securityGroup(context, state, settings)],
-      4 => <Widget>[_historyGroup(context, state, settings)],
       _ => <Widget>[
           _thisDeviceGroup(context, state, settings),
           _generalGroup(context, state, settings),
@@ -161,6 +158,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return _SettingsGroup(
       title: 'This device',
+      visibleRows: 2,
       rows: <Widget>[
         _SettingsRow(
           title: 'Device name',
@@ -195,7 +193,7 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: <Widget>[
               PushButton(
                 label: 'Copy',
-                icon: Icons.copy,
+                icon: CupertinoIcons.doc_on_doc,
                 compact: true,
                 onPressed: () => state.copyToClipboard(device.address),
               ),
@@ -207,7 +205,7 @@ class _SettingsPageState extends State<SettingsPage> {
           trailing: <Widget>[
             PushButton(
               label: 'Copy',
-              icon: Icons.copy,
+              icon: CupertinoIcons.doc_on_doc,
               compact: true,
               onPressed: () => state.copyToClipboard('$id $fingerprint'),
             ),
@@ -224,6 +222,7 @@ class _SettingsPageState extends State<SettingsPage> {
   ) {
     return _SettingsGroup(
       title: 'Receiving',
+      visibleRows: 3,
       rows: <Widget>[
         _SettingsRow(
           title: 'Save files to',
@@ -236,7 +235,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onPressed: () => state.chooseSaveDir(),
             ),
             IconCircleButton(
-              icon: Icons.folder_open,
+              icon: CupertinoIcons.folder,
               tooltip: 'Open save folder',
               onPressed: () => state.openSaveDir(),
             ),
@@ -308,7 +307,7 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsModel settings,
   ) {
     return _SettingsGroup(
-      title: 'Connections',
+      title: 'Discovery',
       rows: <Widget>[
         _SettingsRow(
           title: 'Wi-Fi and Ethernet (same network)',
@@ -347,112 +346,18 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        _SettingsRow(
-          title: 'Preferred connection',
-          trailing: <Widget>[
-            AppDropdown<int>(
-              value: settings.preferredLink,
-              items: const <int>[0, 1, 2],
-              labelOf: _preferredLinkLabel,
-              width: 200,
-              onChanged: (int value) =>
-                  _setSetting(context, 'preferred_link', value),
-            ),
-          ],
-        ),
-        _SettingsRow(
-          title: 'Network port',
-          description:
-              'Used for transfers. Applies after Sharee restarts.',
-          trailing: <Widget>[
-            _NumberField(
-              value: settings.tcpPort,
-              min: 1024,
-              max: 65000,
-              width: 110,
-              commitLabel: 'Save',
-              invalidMessage: 'Port must be between 1024 and 65000.',
-              onCommit: (int value) =>
-                  _setSetting(context, 'tcp_port', value),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _performanceGroup(
-    BuildContext context,
-    AppState state,
-    SettingsModel settings,
-  ) {
-    final List<int> streamOptions =
-        _optionsWithCurrent(const <int>[0, 1, 2, 3, 4, 6, 8], settings.parallelStreams);
-    final List<int> chunkOptions =
-        _optionsWithCurrent(const <int>[1, 2, 4, 8, 16], settings.chunkSizeMib);
-
-    return _SettingsGroup(
-      title: 'Performance',
-      rows: <Widget>[
-        _SettingsRow(
-          title: 'Parallel streams',
-          description: 'Automatic is best for almost everyone.',
-          trailing: <Widget>[
-            AppDropdown<int>(
-              value: settings.parallelStreams,
-              items: streamOptions,
-              labelOf: _streamLabel,
-              width: 160,
-              onChanged: (int value) =>
-                  _setSetting(context, 'parallel_streams', value),
-            ),
-          ],
-        ),
-        _SettingsRow(
-          title: 'Chunk size',
-          description: '1 MB is the fastest and uses the least memory.',
-          trailing: <Widget>[
-            AppDropdown<int>(
-              value: settings.chunkSizeMib,
-              items: chunkOptions,
-              labelOf: _chunkLabel,
-              width: 160,
-              onChanged: (int value) =>
-                  _setSetting(context, 'chunk_size_mib', value),
-            ),
-          ],
-        ),
-        _SettingsRow(
-          title: 'Compression',
-          description: 'Not needed on fast links. Automatic leaves it off.',
-          trailing: <Widget>[
-            AppDropdown<String>(
-              value: settings.compression,
-              items: const <String>['auto', 'off', 'on'],
-              labelOf: _compressionLabel,
-              width: 160,
-              onChanged: (String value) =>
-                  _setSetting(context, 'compression', value),
-            ),
-          ],
-        ),
-        _SettingsRow(
-          title: 'Upload speed limit (MB/s)',
-          description: '0 = unlimited.',
-          trailing: <Widget>[
-            _NumberField(
-              value: settings.bandwidthLimitMbs,
-              min: 0,
-              max: 10000,
-              width: 130,
-              suffix: 'MB/s',
-              invalidMessage:
-                  'Speed limit must be between 0 and 10000 MB/s.',
-              onCommit: (int value) =>
-                  _setSetting(context, 'bandwidth_limit_mbs', value),
-            ),
-          ],
-        ),
+        if (settings.bandwidthLimitMbs > 0)
+          _SettingsRow(
+            title: 'Upload limit',
+            description: '${settings.bandwidthLimitMbs} MB/s',
+            trailing: <Widget>[
+              PushButton(
+                label: 'Remove limit',
+                compact: true,
+                onPressed: () => _setSetting(context, 'bandwidth_limit_mbs', 0),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -498,7 +403,7 @@ class _SettingsPageState extends State<SettingsPage> {
             'Restarts Sharee.',
         trailing: <Widget>[
           PushButton(
-            label: 'Reset…',
+            label: 'Reset identity…',
             compact: true,
             kind: PushButtonKind.danger,
             onPressed: () => UiActions.of(context).confirm(
@@ -519,7 +424,7 @@ class _SettingsPageState extends State<SettingsPage> {
           trailing: <Widget>[
             PushButton(
               label: 'Remove',
-              icon: Icons.delete_outline,
+              icon: CupertinoIcons.trash,
               compact: true,
               onPressed: () => state.removeTrusted(device.id),
             ),
@@ -570,7 +475,22 @@ class _SettingsPageState extends State<SettingsPage> {
   ) {
     return _SettingsGroup(
       title: 'General',
+      visibleRows: 2,
       rows: <Widget>[
+        _SettingsRow(
+          title: 'Theme',
+          trailing: <Widget>[
+            AppDropdown<int>(
+              value: settings.theme,
+              items: const <int>[0, 1, 2],
+              labelOf: (int value) =>
+                  const <String>['System', 'Light', 'Dark'][
+                      value.clamp(0, 2)],
+              width: 160,
+              onChanged: (int value) => _setSetting(context, 'theme', value),
+            ),
+          ],
+        ),
         _SettingsRow(
           title: onAndroid
               ? 'Start Sharee when the phone starts'
@@ -620,20 +540,6 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-        _SettingsRow(
-          title: 'Theme',
-          trailing: <Widget>[
-            AppDropdown<int>(
-              value: settings.theme,
-              items: const <int>[0, 1, 2],
-              labelOf: (int value) =>
-                  const <String>['System', 'Light', 'Dark'][
-                      value.clamp(0, 2)],
-              width: 160,
-              onChanged: (int value) => _setSetting(context, 'theme', value),
-            ),
-          ],
-        ),
       ],
     );
   }
@@ -647,7 +553,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _historyOptions(settings.historyDays);
 
     return _SettingsGroup(
-      title: 'History & advanced',
+      title: 'History',
       rows: <Widget>[
         _SettingsRow(
           title: 'Keep history for',
@@ -663,29 +569,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
         _SettingsRow(
-          title: 'Log detail',
-          trailing: <Widget>[
-            AppDropdown<String>(
-              value: settings.logLevel,
-              items: const <String>['error', 'warn', 'info', 'debug'],
-              labelOf: _logLevelLabel,
-              width: 160,
-              onChanged: (String value) =>
-                  _setSetting(context, 'log_level', value),
-            ),
-            PushButton(
-              label: 'Open logs',
-              compact: true,
-              onPressed: () => state.openLogs(),
-            ),
-          ],
-        ),
-        _SettingsRow(
           title: 'Reset all settings',
           description: 'Keeps your identity, trusted devices and history.',
           trailing: <Widget>[
             PushButton(
-              label: 'Reset…',
+              label: 'Reset settings…',
               compact: true,
               kind: PushButtonKind.danger,
               onPressed: () => UiActions.of(context).confirm(
@@ -711,16 +599,6 @@ void _setSetting(BuildContext context, String key, Object? value) {
   context.read<AppState>().setSetting(key, value);
 }
 
-/// Dropdown options that tolerate a value coming from an older engine config.
-List<int> _optionsWithCurrent(List<int> options, int current) {
-  if (options.contains(current)) {
-    return options;
-  }
-  return <int>[...options, current]..sort();
-}
-
-/// History retention options (days; 0 = forever), keeping an unknown value
-/// selectable.
 List<int> _historyOptions(int current) {
   const List<int> base = <int>[7, 30, 90, 365, 0];
   if (base.contains(current)) {
@@ -737,26 +615,6 @@ String _conflictLabel(int value) {
   };
 }
 
-String _preferredLinkLabel(int value) {
-  return switch (value) {
-    1 => 'Wi-Fi / LAN only',
-    2 => 'Wi-Fi Direct only',
-    _ => 'Automatic (fastest)',
-  };
-}
-
-String _streamLabel(int value) => value <= 0 ? 'Automatic' : '$value';
-
-String _chunkLabel(int mib) => '$mib MB';
-
-String _compressionLabel(String value) {
-  return switch (value) {
-    'off' => 'Off',
-    'on' => 'On',
-    _ => 'Automatic',
-  };
-}
-
 String _historyLabel(int days) {
   return switch (days) {
     7 => '7 days',
@@ -765,15 +623,6 @@ String _historyLabel(int days) {
     365 => '1 year',
     0 => 'Forever',
     _ => '$days days',
-  };
-}
-
-String _logLevelLabel(String level) {
-  return switch (level) {
-    'error' => 'Errors',
-    'warn' => 'Warnings',
-    'debug' => 'Debug',
-    _ => 'Info',
   };
 }
 
@@ -851,35 +700,64 @@ class _TabBar extends StatelessWidget {
 }
 
 /// Small letter-spaced heading above a glass card of rows.
-class _SettingsGroup extends StatelessWidget {
-  const _SettingsGroup({required this.title, required this.rows});
+class _SettingsGroup extends StatefulWidget {
+  _SettingsGroup({required this.title, required this.rows, this.visibleRows})
+      : super(key: ValueKey<String>(title));
 
   final String title;
   final List<Widget> rows;
+  final int? visibleRows;
+
+  @override
+  State<_SettingsGroup> createState() => _SettingsGroupState();
+}
+
+class _SettingsGroupState extends State<_SettingsGroup> {
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
+    final int limit = widget.visibleRows ?? widget.rows.length;
+    final List<Widget> rows = <Widget>[
+      ...widget.rows.take(_expanded ? widget.rows.length : limit),
+      if (widget.rows.length > limit)
+        Padding(
+          padding: const EdgeInsets.all(10),
+          child: Center(
+            child: PushButton(
+              label: _expanded ? 'Show less' : 'More options',
+              compact: true,
+              onPressed: () => setState(() => _expanded = !_expanded),
+            ),
+          ),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SectionLabel(label: title),
+        SectionLabel(label: widget.title),
         GlassCard(
           padding: EdgeInsets.zero,
           radius: AppRadius.m,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              for (int i = 0; i < rows.length; i++) ...<Widget>[
-                rows[i],
-                if (i != rows.length - 1)
-                  Container(
-                    height: 1,
-                    margin: const EdgeInsets.symmetric(horizontal: AppSpace.l),
-                    color: palette.separator,
-                  ),
+          child: AnimatedSize(
+            duration: motionDuration(context, 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (int i = 0; i < rows.length; i++) ...<Widget>[
+                  rows[i],
+                  if (i != rows.length - 1)
+                    Container(
+                      height: 1,
+                      margin: const EdgeInsets.symmetric(horizontal: AppSpace.l),
+                      color: palette.separator,
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -1136,161 +1014,10 @@ class _DeviceNameFieldState extends State<_DeviceNameField> {
         const SizedBox(width: AppSpace.s),
         PushButton(
           label: _saved ? 'Saved' : 'Save',
-          icon: _saved ? Icons.check_rounded : null,
+          icon: _saved ? CupertinoIcons.checkmark : null,
           compact: true,
           onPressed: () => _commit(showHint: true),
         ),
-      ],
-    );
-  }
-}
-
-/// Numeric settings field (port, bandwidth limit) that validates its range and
-/// commits on blur/Enter (and on the optional Save button).
-class _NumberField extends StatefulWidget {
-  const _NumberField({
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.onCommit,
-    this.width = 110,
-    this.suffix = '',
-    this.commitLabel,
-    this.invalidMessage,
-  });
-
-  final int value;
-  final int min;
-  final int max;
-  final ValueChanged<int> onCommit;
-  final double width;
-  final String suffix;
-  final String? commitLabel;
-  final String? invalidMessage;
-
-  @override
-  State<_NumberField> createState() => _NumberFieldState();
-}
-
-class _NumberFieldState extends State<_NumberField> {
-  late final TextEditingController _controller =
-      TextEditingController(text: '${widget.value}');
-  late final FocusNode _focusNode = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode.addListener(_onFocusChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _NumberField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value && !_focusNode.hasFocus) {
-      _setText('${widget.value}');
-    }
-  }
-
-  @override
-  void dispose() {
-    _focusNode.removeListener(_onFocusChanged);
-    _focusNode.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _setText(String value) {
-    _controller.value = TextEditingValue(
-      text: value,
-      selection: TextSelection.collapsed(offset: value.length),
-    );
-  }
-
-  void _onFocusChanged() {
-    if (!mounted) {
-      return;
-    }
-    setState(() {});
-    if (!_focusNode.hasFocus) {
-      _commit();
-    }
-  }
-
-  void _commit() {
-    final String raw = _controller.text.trim();
-    final int? parsed = int.tryParse(raw);
-    if (parsed == null || parsed < widget.min || parsed > widget.max) {
-      final String? message = widget.invalidMessage;
-      if (message != null) {
-        context.read<AppState>().showToast(message, error: true);
-      }
-      _setText('${widget.value}');
-      return;
-    }
-    _setText('$parsed');
-    if (parsed != widget.value) {
-      widget.onCommit(parsed);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final AppPalette palette = AppPalette.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        SizedBox(
-          width: widget.width,
-          height: touch(30),
-          child: _Well(
-            focused: _focusNode.hasFocus,
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    maxLines: 1,
-                    textAlign: TextAlign.end,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    cursorColor: palette.accent,
-                    style: AppText.mono(context).copyWith(
-                      fontSize: 12.5,
-                      color: palette.textPrimary,
-                    ),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    onSubmitted: (String value) => _commit(),
-                  ),
-                ),
-                if (widget.suffix.isNotEmpty) ...<Widget>[
-                  const SizedBox(width: 6),
-                  Text(
-                    widget.suffix,
-                    style: AppText.caption(context).copyWith(
-                      fontSize: 11,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        if (widget.commitLabel != null) ...<Widget>[
-          const SizedBox(width: AppSpace.s),
-          PushButton(
-            label: widget.commitLabel!,
-            compact: true,
-            onPressed: _commit,
-          ),
-        ],
       ],
     );
   }
@@ -1307,7 +1034,7 @@ class _LoadingCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpace.l),
       child: Row(
         children: <Widget>[
-          Icon(Icons.hourglass_empty, size: 16, color: palette.textSecondary),
+          Icon(CupertinoIcons.hourglass, size: 16, color: palette.textSecondary),
           const SizedBox(width: AppSpace.s),
           Text(
             'Loading settings…',

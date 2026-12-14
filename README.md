@@ -168,7 +168,8 @@ Use `--config <folder>` to run a second instance on the same PC.
      and grows while that helps). Streams pull ready chunks; a chunk's header and data
      go out in one write. Small files are single chunks sent back to back.
    * A broken stream is replaced and the others keep going.
-   * No compression; TLS 1.3 AES-GCM always encrypts.
+   * The sender samples chunks for LZ4 compression and keeps the compressed
+     payload only when it saves over 10%. TLS 1.3 AES-GCM always encrypts.
 5. **Receive.** Each stream reads continuously and hands chunks to 16 disk-writer jobs.
    They verify the hash, write into `.sharee-part` files and rename each file into
    place (keep both / replace / skip) as soon as it is complete. When the disk falls

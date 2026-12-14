@@ -5,8 +5,9 @@
 // Cancel / Send. The shell owns visibility: [onSubmit] sends and closes,
 // [onCancel] discards. A backdrop click or Escape cancels.
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons, InputBorder, InputDecoration, TextField;
+import 'package:material_ui/material_ui.dart' show InputBorder, InputDecoration, TextField;
 
 import '../core/theme.dart';
 import '../core/visual/controls.dart';
@@ -133,7 +134,7 @@ class _ComposeDialogState extends State<ComposeDialog> {
               const SizedBox(width: AppSpace.s),
               PushButton(
                 label: 'Send',
-                icon: Icons.send,
+                icon: CupertinoIcons.paperplane,
                 kind: PushButtonKind.primary,
                 onPressed: canSend ? _submit : null,
               ),

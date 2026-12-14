@@ -128,7 +128,7 @@ class DeviceInfo {
       id: jsonString(json['id']),
       fingerprint: jsonString(json['fingerprint']),
       port: jsonInt(json['port'], 47798),
-      version: jsonString(json['version'], '0.1.0'),
+      version: jsonString(json['version'], '0.1.1'),
       address: jsonString(json['address']),
     );
   }

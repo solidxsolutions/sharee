@@ -41,6 +41,9 @@ Future<void> _loadFonts() async {
     'assets/fonts/InterDisplay-SemiBold.ttf',
     'assets/fonts/InterDisplay-Bold.ttf',
   ]);
+  final FontLoader icons = FontLoader('packages/cupertino_icons/CupertinoIcons')
+    ..addFont(rootBundle.load('packages/cupertino_icons/assets/CupertinoIcons.ttf'));
+  await icons.load();
   const String win = 'C:/Windows/Fonts';
   for (final String family in <String>[
     'Segoe UI Variable Text',
@@ -164,13 +167,15 @@ void main() {
       await state.pickAndStage();
       await shot(tester, '$t-staged');
       await state.clearStaged();
-      for (final String tab in <String>['Receiving', 'Connection', 'Security', 'Advanced']) {
+      for (final String tab in <String>['Receiving', 'Security']) {
         state.setPage(3);
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.text(tab));
         await shot(tester, '$t-settings-${tab.toLowerCase()}');
       }
-      await tester.tap(find.text('Reset…'));
+      await tester.ensureVisible(find.text('Reset settings…'));
+      await tester.pump();
+      await tester.tap(find.text('Reset settings…'));
       await shot(tester, '$t-confirm');
       await tester.tap(find.text('Cancel'));
       await tester.pump(const Duration(milliseconds: 400));

@@ -140,6 +140,10 @@ async fn sends_files_and_folders() {
     for i in 0..300 {
         std::fs::write(folder.join(format!("small-{i}.txt")), format!("file number {i}")).unwrap();
     }
+    // Exercise compressed and plain chunks in a single file, including a short tail.
+    let mut mixed = vec![0x41; (1 << 20) + 123];
+    mixed.extend_from_slice(&std::fs::read(&big).unwrap()[..1 << 20]);
+    std::fs::write(folder.join("mixed.bin"), mixed).unwrap();
     write_random(&folder.join("nested/mid.bin"), 5 * 1024 * 1024, 2);
     std::fs::write(src.path().join("empty.txt"), b"").unwrap();
 
@@ -165,6 +169,7 @@ async fn sends_files_and_folders() {
     let rr = recv.await.unwrap();
     assert_eq!(rr[0].state, TransferState::Done, "{}", rr[0].message);
 
+    assert!(same(&folder.join("mixed.bin"), &save.join("Photos/mixed.bin")));
     assert!(same(&big, &save.join("big.bin")));
     assert!(same(&folder.join("nested/mid.bin"), &save.join("Photos/nested/mid.bin")));
     assert!(same(&folder.join("small-299.txt"), &save.join("Photos/small-299.txt")));
@@ -176,6 +181,49 @@ async fn sends_files_and_folders() {
         .filter(|p| p.to_string_lossy().contains("sharee-part"))
         .count();
     assert_eq!(leftovers, 0);
+}
+
+/// Run explicitly with --ignored --nocapture. The limiter charges framed
+/// bytes before TLS, so these timings model a constrained sender, not Wi-Fi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "manual throughput comparison"]
+async fn compare_auto_compression() {
+    use sharee_core::settings::Compression;
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("input.bin");
+    const SIZE: usize = 32 << 20;
+    for kind in ["random", "repeated"] {
+        if kind == "random" {
+            write_random(&path, SIZE, 42);
+        } else {
+            std::fs::write(&path, b"Sharee transfer test data 12345\n".repeat(SIZE / 32)).unwrap();
+        }
+        for mode in [Compression::Off, Compression::Auto] {
+            let mut a = node(|s| {
+                s.bandwidth_limit_mbs = 16;
+                s.compression = mode;
+            }).await;
+            let b = node(|_| {}).await;
+            let route = route_to(&b);
+            let expect = b.engine.device_id();
+            let (_engine, save, recv, _dir) = auto_answer(b, true);
+            let start = std::time::Instant::now();
+            let id = a.engine.send(SendRequest {
+                route,
+                expect: Some(expect),
+                peer_name: "B".into(),
+                paths: vec![path.clone()],
+                text: None,
+                invite: None,
+            }).unwrap();
+            let result = wait_finished(&mut a.events, id).await;
+            assert_eq!(result.state, TransferState::Done, "{}", result.message);
+            assert_eq!(recv.await.unwrap()[0].state, TransferState::Done);
+            let elapsed = start.elapsed().as_secs_f64();
+            assert!(same(&path, &save.join("input.bin")));
+            println!("{kind} {mode:?}: {} bytes in {elapsed:.3}s", result.total_bytes);
+        }
+    }
 }
 
 fn walk(p: &Path) -> Vec<PathBuf> {

@@ -65,8 +65,27 @@ These were already fine and stayed as they were:
 * **No round trips during the data:** no per-chunk or per-file acknowledgements.
 * **No forced disk flushes per chunk.**
 * **No payload encoding:** file data goes raw after a ~50-byte header.
-* **Compression only on Bluetooth.**
 * **Progress events at most 4 per second.**
+
+## Automatic tuning in the desktop and mobile apps
+
+On startup, both apps use automatic link selection, 1 MiB chunks, automatic
+stream counts and adaptive LZ4 compression. The fixed chunk size keeps resume
+bitmaps compatible across changes of network. Old manual tuning overrides no
+longer apply. Discovery permissions, custom ports and upload limits are retained.
+If a limit exists, it can be removed under Settings → Security → Discovery.
+
+The sender probes the middle 4 KiB of each chunk of at least 16 KiB. It tries
+full compression when the sample shrinks by at least 20%, then keeps the result
+only if it saves over 10%. The receiver verifies the original data with BLAKE3.
+This saves bandwidth on repetitive content. Already compressed media usually
+stays raw and still incurs the sample cost.
+
+To compare with compression disabled, run
+`cargo test -p sharee-core --test loopback compare_auto_compression -- --ignored --nocapture`.
+This sends 32 MiB of random and repeated data through a 16 MB/s sender limiter
+on loopback and verifies the output. The limiter counts framed bytes before
+TLS. Physical Wi-Fi throughput requires measurements between separate devices.
 
 ## What changed
 

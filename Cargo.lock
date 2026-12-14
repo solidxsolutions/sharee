@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "sharee-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1876,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "sharee-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -1906,7 +1906,7 @@ dependencies = [
 
 [[package]]
 name = "sharee-daemon"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "sharee-mobile"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "jni",
@@ -1949,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "sharee-platform-android"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "hex",
@@ -1963,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "sharee-platform-win"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "hex",
@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "sharee-setup"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lz4_flex",
  "sharee-platform-win",

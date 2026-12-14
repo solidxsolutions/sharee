@@ -55,7 +55,7 @@ struct SendCtx {
     ctl: Arc<TransferCtl>,
     sources: Arc<Vec<SourceItem>>,
     chunk_size: u32,
-    compress: bool,
+    compression: Compression,
     /// Per-item open handle; per-item locks so files open in parallel.
     files: Vec<Mutex<Option<Arc<File>>>>,
     reads_left: Vec<AtomicU32>,
@@ -123,24 +123,50 @@ impl SendCtx {
             compressed: false,
             hash,
         };
-        if self.compress && len >= 1024 {
+        if should_compress(self.compression, data) {
             let z = lz4_flex::block::compress(data);
             if z.len() < len - len / 10 {
                 header.len = z.len() as u32;
                 header.compressed = true;
-                let mut wire = encode_frame(&Frame::Chunk(header))?;
-                wire.extend_from_slice(&z);
-                self.pool.put(buf);
-                let end = wire.len();
-                return Ok(ReadyChunk { raw_len: len as u32, buf: wire, start: 0, end, _mem: None });
+                buf[HDR_ROOM..HDR_ROOM + z.len()].copy_from_slice(&z);
             }
         }
+        let end = HDR_ROOM + header.len as usize;
         let frame = encode_frame(&Frame::Chunk(header))?;
         debug_assert!(frame.len() <= HDR_ROOM);
         let start = HDR_ROOM - frame.len();
         buf[start..HDR_ROOM].copy_from_slice(&frame);
-        Ok(ReadyChunk { raw_len: len as u32, buf, start, end: HDR_ROOM + len, _mem: None })
+        Ok(ReadyChunk { raw_len: len as u32, buf, start, end, _mem: None })
     }
+}
+
+/// Sample the middle of each large chunk, away from file headers. Mixed
+/// folders and archives can switch strategy without a second pass over disk.
+/// The final full-chunk check still rejects marginal or negative savings.
+fn should_compress(mode: Compression, data: &[u8]) -> bool {
+    const SAMPLE: usize = 4096;
+    match mode {
+        Compression::Off => false,
+        Compression::On => data.len() >= 1024,
+        Compression::Auto if data.len() < 16 * 1024 => false,
+        Compression::Auto => {
+            let start = (data.len() - SAMPLE) / 2;
+            let sample = &data[start..start + SAMPLE];
+            let mut scratch = [0u8; lz4_flex::block::get_maximum_output_size(SAMPLE)];
+            lz4_flex::block::compress_into(sample, &mut scratch)
+                .is_ok_and(|n| n <= SAMPLE * 4 / 5)
+        }
+    }
+}
+
+#[test]
+fn probes_compressible_chunks_without_touching_tiny_files() {
+    assert!(should_compress(Compression::Auto, &[42; 16384]));
+    assert!(!should_compress(Compression::Auto, &[42; 1024]));
+    assert!(!should_compress(Compression::Off, &[42; 16384]));
+    let mut random = [0u8; 16384];
+    blake3::Hasher::new().finalize_xof().fill(&mut random);
+    assert!(!should_compress(Compression::Auto, &random));
 }
 
 /// Reads chunks in queue order with up to READ_AHEAD_OPS reads in flight and at most
@@ -254,7 +280,7 @@ pub(crate) async fn run_send(
     }
 }
 
-/// Streams to start with when the user left "parallel streams" on Auto.
+/// Initial stream count before size, route and receiver caps.
 fn initial_streams(link: LinkKind) -> usize {
     match link {
         // Extra streams cost almost nothing and measured best on LAN links; growing
@@ -355,11 +381,7 @@ async fn send_inner(
         link,
         single: route_max <= 1,
         peer_v2,
-        compress: match settings.compression {
-            Compression::On => true,
-            Compression::Off => false,
-            Compression::Auto => link == LinkKind::Bluetooth,
-        },
+        compression: settings.compression,
     };
     ctl.set_state(TransferState::Transferring);
 
@@ -489,7 +511,7 @@ struct StreamPlan {
     fixed: bool,
     link: LinkKind,
     single: bool,
-    compress: bool,
+    compression: Compression,
 }
 
 /// A disk (not network) problem: stops the whole transfer instead of one stream.
@@ -568,7 +590,7 @@ async fn send_round<W: AsyncWrite + Unpin>(
         ctl: ctl.clone(),
         sources: sources.clone(),
         chunk_size,
-        compress: plan.compress,
+        compression: plan.compression,
         files: (0..sources.len()).map(|_| Mutex::new(None)).collect(),
         reads_left: left.into_iter().map(AtomicU32::new).collect(),
         pool: BufPool::new(chunk_size as usize + HDR_ROOM, budget),

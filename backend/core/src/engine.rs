@@ -581,7 +581,20 @@ pub struct Engine {
 impl Engine {
     /// Loads settings/identity from `paths` and starts listening.
     pub async fn start(paths: AppPaths, opts: StartOptions) -> Result<(Engine, mpsc::UnboundedReceiver<EngineEvent>)> {
-        let settings = Settings::load(&paths.settings());
+        Self::start_with_settings(paths, opts, false).await
+    }
+
+    /// App frontends use automatic tuning, including after upgrading from
+    /// versions that exposed manual performance overrides.
+    pub async fn start_app(paths: AppPaths) -> Result<(Engine, mpsc::UnboundedReceiver<EngineEvent>)> {
+        Self::start_with_settings(paths, StartOptions::default(), true).await
+    }
+
+    async fn start_with_settings(paths: AppPaths, opts: StartOptions, auto: bool) -> Result<(Engine, mpsc::UnboundedReceiver<EngineEvent>)> {
+        let mut settings = Settings::load(&paths.settings());
+        if auto {
+            settings.use_auto_transfer();
+        }
         if !paths.settings().exists() {
             let _ = settings.save(&paths.settings());
         }

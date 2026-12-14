@@ -1,85 +1,66 @@
-// Draws the Sharee icon (gradient tile with "nearby" waves) and encodes PNG/ICO.
-// Used by build.rs (exe icon, artwork PNG/ICO) via include!(). No image crates needed.
+// Sharee's two transfer arrows form one continuous S. Coordinates are in a
+// 100-unit square, shared with the Android adaptive and notification vectors.
+// Included by the daemon build script, tray and scripts/render-icons.rs.
+
+fn arrow_distance(x: f32, y: f32) -> f32 {
+    let bend = ((x.min(39.) - 39.).hypot(y - 38.) - 12.).abs();
+    let shaft = (x - x.clamp(39., 74.)).hypot(y - 26.);
+    let middle = (x - x.clamp(39., 61.)).hypot(y - 50.);
+    let t = ((74. - x + (y - 26.).abs()) / 2.).clamp(0., 10.);
+    let tip = (x - 74. + t).hypot((y - 26.).abs() - t);
+    // Restrict the semicircle to the left of its centre.
+    let arc = if x <= 39. { bend } else { f32::INFINITY };
+    arc.min(shaft).min(middle).min(tip) - 5.
+}
+
+fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t.clamp(0., 1.))
+}
+
+fn glass(x: f32, y: f32, edge: f32, glyph: f32) -> [f32; 3] {
+    let blue = mix([53., 178., 255.], [20., 64., 223.], (x + 1.6 * y) / 195.);
+    let glow = |cx: f32, cy: f32, radius: f32| {
+        (1. - ((x - cx).powi(2) + (y - cy).powi(2)) / radius.powi(2)).max(0.).powi(2)
+    };
+    let base = mix(blue, [60., 245., 245.], glow(7., 86., 78.));
+    let base = mix(base, [110., 62., 252.], glow(95., 92., 65.));
+    let sheen = (58. - 0.004 * (x - 10.).powi(2) - y).clamp(0., 1.);
+    let base = mix(base, [235., 255., 255.], sheen * (0.24 - y * 0.003));
+    let base = mix(base, [7., 29., 142.], 0.25 * (1. - glyph / 5.).max(0.));
+    mix(base, [255.; 3], (1. - edge / 2.).max(0.) * (0.8 - y * 0.005))
+}
 
 #[allow(dead_code)]
 pub fn render_icon(size: u32) -> Vec<u8> {
-    let s = size as f32;
     let mut out = vec![0u8; (size * size * 4) as usize];
     const SS: u32 = 4;
-    let (c_top, c_bot) = ([0x3bu8, 0x82, 0xf6], [0x06u8, 0xb6, 0xd4]);
-    for py in 0..size {
-        for px in 0..size {
-            let mut bg = 0u32;
-            let mut fg = 0u32;
-            for sy in 0..SS {
-                for sx in 0..SS {
-                    let x = (px as f32 + (sx as f32 + 0.5) / SS as f32) / s;
-                    let y = (py as f32 + (sy as f32 + 0.5) / SS as f32) / s;
-                    if in_rounded_rect(x, y, 0.03, 0.03, 0.97, 0.97, 0.23) {
-                        bg += 1;
-                        if in_glyph(x, y) {
-                            fg += 1;
-                        }
-                    }
-                }
+    let scale = 100. / (size * SS) as f32;
+    for (idx, pixel) in out.chunks_exact_mut(4).enumerate() {
+        let mut sum = [0.; 3];
+        let mut n = 0;
+        for sy in 0..SS {
+            for sx in 0..SS {
+                let x = ((idx as u32 % size * SS + sx) as f32 + 0.5) * scale;
+                let y = ((idx as u32 / size * SS + sy) as f32 + 0.5) * scale;
+                let edge = 25. - ((x - 50.).abs() - 23.).max(0.)
+                    .hypot(((y - 50.).abs() - 23.).max(0.));
+                if edge < 0. { continue; }
+                let d = arrow_distance(x, y).min(arrow_distance(100. - x, 100. - y));
+                let color = if d <= 0. {
+                    mix([255.; 3], [170., 251., 255.], (y - 45.) / 40.)
+                } else {
+                    glass(x, y, edge, d)
+                };
+                for i in 0..3 { sum[i] += color[i]; }
+                n += 1;
             }
-            let n = (SS * SS) as f32;
-            let a_bg = bg as f32 / n;
-            let a_fg = fg as f32 / n;
-            let t = ((px as f32 / s) * 0.55 + (py as f32 / s) * 0.45).clamp(0.0, 1.0);
-            let base: Vec<f32> = (0..3)
-                .map(|i| c_top[i] as f32 * (1.0 - t) + c_bot[i] as f32 * t)
-                .collect();
-            let i = ((py * size + px) * 4) as usize;
-            if a_bg > 0.0 {
-                // white glyph over gradient (glyph coverage is relative to tile coverage)
-                let k = if a_bg > 0.0 { a_fg / a_bg } else { 0.0 };
-                for c in 0..3 {
-                    out[i + c] = (base[c] * (1.0 - k) + 255.0 * k).round() as u8;
-                }
-                out[i + 3] = (a_bg * 255.0).round() as u8;
-            }
+        }
+        if n > 0 {
+            for i in 0..3 { pixel[i] = (sum[i] / n as f32).round() as u8; }
+            pixel[3] = (255. * n as f32 / (SS * SS) as f32).round() as u8;
         }
     }
     out
-}
-
-fn in_rounded_rect(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> bool {    if x < x0 || x > x1 || y < y0 || y > y1 {
-        return false;
-    }
-    let cx = x.clamp(x0 + r, x1 - r);
-    let cy = y.clamp(y0 + r, y1 - r);
-    let (dx, dy) = (x - cx, y - cy);
-    dx * dx + dy * dy <= r * r
-}
-
-fn in_glyph(x: f32, y: f32) -> bool {
-    let (cx, cy) = (0.5f32, 0.66f32);
-    let (dx, dy) = (x - cx, y - cy);
-    let d = (dx * dx + dy * dy).sqrt();
-    if d <= 0.075 {
-        return true;
-    }
-    let half_w = 0.034f32;
-    let span = 48f32.to_radians();
-    for r in [0.2f32, 0.33] {
-        let ang = dx.atan2(-dy); // 0 = straight up
-        if ang.abs() <= span {
-            if (d - r).abs() <= half_w {
-                return true;
-            }
-        } else {
-            for sgn in [-1.0f32, 1.0] {
-                let ex = cx + r * (sgn * span).sin();
-                let ey = cy - r * span.cos();
-                let (ddx, ddy) = (x - ex, y - ey);
-                if ddx * ddx + ddy * ddy <= half_w * half_w {
-                    return true;
-                }
-            }
-        }
-    }
-    false
 }
 
 #[allow(dead_code)]

@@ -7,8 +7,8 @@
 
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
@@ -49,7 +49,7 @@ class HistoryPage extends StatelessWidget {
             actions: <Widget>[
               PushButton(
                 label: 'Clear history',
-                icon: Icons.delete_outline_rounded,
+                icon: CupertinoIcons.trash,
                 onPressed: history.isEmpty
                     ? null
                     : () => UiActions.of(context).confirm(
@@ -82,7 +82,7 @@ class HistoryPage extends StatelessWidget {
                       child: PageEmptyState(
                         title: 'No history',
                         message: 'Transfers you send and receive appear here.',
-                        icon: Icons.history_rounded,
+                        icon: CupertinoIcons.clock,
                       ),
                     )
                   : SizedBox.expand(

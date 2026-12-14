@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use sharee_core::{AppPaths, Engine, Settings, StartOptions};
+use sharee_core::{AppPaths, Engine, Settings};
 use sharee_engine::app::App;
 use sharee_engine::bridge::{self, BridgeHub};
 use sharee_platform_android::{host, radios, toast};
@@ -46,7 +46,7 @@ fn start(config: PathBuf) -> Result<()> {
         .enable_all()
         .thread_name("sharee-engine")
         .build()?;
-    let (engine, events) = rt.block_on(Engine::start(paths, StartOptions::default()))?;
+    let (engine, events) = rt.block_on(Engine::start_app(paths))?;
     let autostart = engine.settings().launch_at_startup;
     let shutdown = CancellationToken::new();
     let (hub, dirty) = BridgeHub::new(bridge::new_token());

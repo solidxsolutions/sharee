@@ -6,6 +6,7 @@
 // card. Pages are swapped with a short fade+slide, and compose/manual dialogs
 // are summoned by pages through the [UiActions] inherited widget.
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -311,11 +312,10 @@ class _EngineScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(
-              failed ? Icons.error_outline_rounded : Icons.wifi_tethering,
-              size: 36,
-              color: failed ? palette.danger : palette.accent,
-            ),
+            if (failed)
+              Icon(CupertinoIcons.exclamationmark_circle, size: 36, color: palette.danger)
+            else
+              const _ShareeLogo(size: 72),
             const SizedBox(height: AppSpace.l),
             Text(
               failed ? 'Sharee couldn’t start' : 'Starting Sharee…',
@@ -412,14 +412,14 @@ class _Sidebar extends StatelessWidget {
                 _BrandRow(state: state),
                 const SizedBox(height: AppSpace.l),
                 _NavItem(
-                  icon: Icons.radar,
+                  icon: CupertinoIcons.dot_radiowaves_left_right,
                   label: 'Nearby',
                   selected: state.page == 0,
                   onTap: () => state.setPage(0),
                 ),
                 const SizedBox(height: 2),
                 _NavItem(
-                  icon: Icons.swap_horiz,
+                  icon: CupertinoIcons.arrow_right_arrow_left,
                   label: 'Transfers',
                   selected: state.page == 1,
                   badge: state.activeCount,
@@ -427,14 +427,14 @@ class _Sidebar extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 _NavItem(
-                  icon: Icons.history,
+                  icon: CupertinoIcons.clock,
                   label: 'History',
                   selected: state.page == 2,
                   onTap: () => state.setPage(2),
                 ),
                 const SizedBox(height: 2),
                 _NavItem(
-                  icon: Icons.settings,
+                  icon: CupertinoIcons.gear_alt,
                   label: 'Settings',
                   selected: state.page == 3,
                   onTap: () => state.setPage(3),
@@ -471,6 +471,21 @@ class _Sidebar extends StatelessWidget {
   }
 }
 
+class _ShareeLogo extends StatelessWidget {
+  const _ShareeLogo({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+        'assets/sharee.png',
+        width: size,
+        height: size,
+        excludeFromSemantics: true,
+        filterQuality: FilterQuality.high,
+      );
+}
+
 class _BrandRow extends StatelessWidget {
   const _BrandRow({required this.state});
 
@@ -478,33 +493,9 @@ class _BrandRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AppPalette palette = AppPalette.of(context);
-
     return Row(
       children: <Widget>[
-        Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: <Color>[
-                Color.lerp(palette.accent, Colors.white, 0.22)!,
-                palette.accent,
-              ],
-            ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: palette.accent.withValues(alpha: 0.35),
-                blurRadius: 12,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: const Icon(Icons.wifi_tethering, size: 17, color: Colors.white),
-        ),
+        const _ShareeLogo(size: 34),
         const SizedBox(width: 9),
         Expanded(
           child: Column(
@@ -565,10 +556,10 @@ class _BottomNav extends StatelessWidget {
   final AppState state;
 
   static const List<(IconData, String)> _items = <(IconData, String)>[
-    (Icons.radar, 'Nearby'),
-    (Icons.swap_horiz, 'Transfers'),
-    (Icons.history, 'History'),
-    (Icons.settings, 'Settings'),
+    (CupertinoIcons.dot_radiowaves_left_right, 'Nearby'),
+    (CupertinoIcons.arrow_right_arrow_left, 'Transfers'),
+    (CupertinoIcons.clock, 'History'),
+    (CupertinoIcons.gear_alt, 'Settings'),
   ];
 
   @override
@@ -1043,7 +1034,7 @@ class _ToastPill extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Icon(
-              error ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
+              error ? CupertinoIcons.exclamationmark_circle : CupertinoIcons.checkmark_circle,
               size: 15,
               color: error ? palette.danger : palette.success,
             ),
