@@ -102,11 +102,17 @@ machines — dependencies are resolved anyway; use `--no-pub` builds after that.
 * **Custom painters**: `RadarVisual` (pulsing rings), `SpeedSparkline`, `GrainPainter`.
 * **Palette** (`core/theme.dart`): Apple system colours; light = soft first-light aurora,
   dark = deep navy aurora. All widgets read `AppPalette.of(context)`.
-* Typography: Segoe UI Variable (system font stack).
-* **Window chrome**: a tiny platform channel (`sharee/window`, handled in
-  `windows/runner/flutter_window.cpp`) keeps the native Windows title bar light/dark in
-  sync with the app appearance (`DWMWA_USE_IMMERSIVE_DARK_MODE`), so the frame never
-  clashes with the body.
+* Typography: **Inter**, bundled with the app (the metric-compatible stand-in
+  for Apple's SF Pro, which is licensed for Apple platforms only), with the
+  **Inter Display** optical sizes for large titles — Apple's SF Pro Text /
+  SF Pro Display pairing.
+* **Window chrome**: macOS-style and drawn by the app itself. The native title bar is
+  removed (`WM_NCCALCSIZE` in `windows/runner/win32_window.cpp`) and the shell renders a
+  full-width header with the traffic lights (close / minimize / zoom) over the aurora;
+  the header drags the window and a double-click zooms. A small platform channel
+  (`sharee/window`, `windows/runner/flutter_window.cpp`) hands those actions back to the
+  system so snap, keyboard shortcuts and the taskbar keep working, and keeps the DWM
+  frame hairline and dark-mode attribute in sync with the appearance.
 
 ## Development hooks
 

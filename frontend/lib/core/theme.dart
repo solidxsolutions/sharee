@@ -300,23 +300,25 @@ class AppPalette extends ThemeExtension<AppPalette> {
   }
 }
 
-/// Typography. The Windows 11 Segoe UI Variable family is named explicitly so
-/// glyph metrics match the old Slint UI; the fallbacks keep things sane on
-/// machines or test runners without it.
+/// Typography. Inter is bundled with the app (see assets/fonts): it is the
+/// metric-compatible stand-in for Apple's SF Pro, which is licensed for use on
+/// Apple platforms only. "Inter Display" covers the large optical sizes, the
+/// way SF Pro Display does on the Mac. The system fallbacks keep things sane
+/// on machines or test runners without the bundled faces.
 class AppText {
   const AppText._();
 
-  /// Body family.
-  static const String family = 'Segoe UI Variable Text';
+  /// Body family (bundled).
+  static const String family = 'Inter';
 
-  /// Display family (titles).
-  static const String displayFamily = 'Segoe UI Variable Display';
+  /// Display family (titles, bundled).
+  static const String displayFamily = 'Inter Display';
 
   /// Fallbacks tried in order when a named family is missing.
   static const List<String> fallback = <String>[
+    'Segoe UI Variable Text',
     'Segoe UI Variable',
     'Segoe UI',
-    'Inter',
     'Roboto',
     'Arial',
     'sans-serif',

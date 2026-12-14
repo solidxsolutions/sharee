@@ -16,6 +16,7 @@ import 'core/theme.dart';
 import 'core/visual/aurora.dart';
 import 'core/visual/controls.dart';
 import 'core/visual/glass.dart';
+import 'core/visual/window_chrome.dart';
 import 'dialogs/compose_dialog.dart';
 import 'dialogs/confirm_dialog.dart';
 import 'dialogs/incoming_dialog.dart';
@@ -178,16 +179,25 @@ class _AppShellState extends State<AppShell> {
   /// The sidebar next to the page.
   Widget _wideLayout(AppState state) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpace.m),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            SizedBox(width: _sidebarWidth, child: _Sidebar(state: state)),
-            const SizedBox(width: AppSpace.l),
-            Expanded(child: _content(state)),
-          ],
-        ),
+      child: Column(
+        children: <Widget>[
+          // The macOS-style window header: traffic lights on the left, the
+          // app name centred, the whole bar drags the window.
+          const _MacTitleBar(),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.m, 0, AppSpace.m, AppSpace.m),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  SizedBox(width: _sidebarWidth, child: _Sidebar(state: state)),
+                  const SizedBox(width: AppSpace.l),
+                  Expanded(child: _content(state)),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -337,6 +347,46 @@ class _EngineScreen extends StatelessWidget {
 }
 
 // --------------------------------------------------------------------- sidebar
+
+/// The macOS-style window header, drawn over the aurora like a Mac title
+/// bar over vibrancy: traffic lights on the left, the app name centred, and
+/// the space in between (plus the title) drags the window. Double-clicking
+/// zooms, like on the Mac.
+class _MacTitleBar extends StatelessWidget {
+  const _MacTitleBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: <Widget>[
+          const SizedBox(width: AppSpace.m),
+          const MacTrafficLights(),
+          Expanded(
+            child: WindowDragArea(
+              child: Center(
+                child: Text(
+                  'Sharee',
+                  style: AppText.body(context).copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSecondary,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Balances the traffic lights so the title stays centred in the
+          // window: the 12 px inset plus the 60 px wide light group.
+          const SizedBox(width: 72),
+        ],
+      ),
+    );
+  }
+}
 
 class _Sidebar extends StatelessWidget {
   const _Sidebar({required this.state});

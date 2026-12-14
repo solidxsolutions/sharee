@@ -2,6 +2,7 @@
 
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <windowsx.h>
 
 #include "resource.h"
 
@@ -184,6 +185,61 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_NCCALCSIZE: {
+      if (wparam == FALSE) {
+        // The screen-coordinate query (AdjustWindowRect-style): leaving the
+        // RECT as the proposed window rectangle answers "the client area is
+        // the whole window", which removes the native title bar and frame.
+        // This is the form this Windows 11 build actually sends.
+        return 0;
+      }
+      // The window-relative NCCALCSIZE_PARAMS form: the client area covers
+      // the whole window.
+      if (wparam == TRUE) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        const LONG width = params->rgrc[0].right - params->rgrc[0].left;
+        const LONG height = params->rgrc[0].bottom - params->rgrc[0].top;
+        // The client covers the whole window even when maximized: a zoomed
+        // window's frame overhangs the monitor edges, so the content runs
+        // edge to edge with no DWM-filled bands around it.
+        params->rgrc[0].left = 0;
+        params->rgrc[0].top = 0;
+        params->rgrc[0].right = width;
+        params->rgrc[0].bottom = height;
+        return 0;
+      }
+      break;
+    }
+
+    case WM_NCHITTEST: {
+      // The Flutter view forwards its outermost band here (see ViewProc in
+      // flutter_window.cpp); expose the resize borders that the native frame
+      // used to provide.
+      if (::IsZoomed(hwnd)) {
+        break;  // A maximized window is not resizable.
+      }
+      const LONG border_x = ::GetSystemMetrics(SM_CXSIZEFRAME) +
+                            ::GetSystemMetrics(SM_CXPADDEDBORDER);
+      const LONG border_y = ::GetSystemMetrics(SM_CYSIZEFRAME) +
+                            ::GetSystemMetrics(SM_CXPADDEDBORDER);
+      POINT pt = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      RECT rc;
+      ::GetWindowRect(hwnd, &rc);
+      const bool left = pt.x < rc.left + border_x;
+      const bool right = pt.x >= rc.right - border_x;
+      const bool top = pt.y < rc.top + border_y;
+      const bool bottom = pt.y >= rc.bottom - border_y;
+      if (top && left) return HTTOPLEFT;
+      if (top && right) return HTTOPRIGHT;
+      if (bottom && left) return HTBOTTOMLEFT;
+      if (bottom && right) return HTBOTTOMRIGHT;
+      if (left) return HTLEFT;
+      if (right) return HTRIGHT;
+      if (top) return HTTOP;
+      if (bottom) return HTBOTTOM;
+      return HTCLIENT;
+    }
+
     case WM_GETMINMAXINFO: {
       // Clamp the minimum window size (in physical pixels) for the DPI of the
       // monitor the window is currently on, so the UI never gets squeezed
@@ -303,4 +359,10 @@ void Win32Window::UpdateTheme(HWND const window) {
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));
   }
+
+  // macOS-style window: keep the DWM-rounded corners even though the title
+  // bar is removed (DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2).
+  // Ignored on Windows 10, which stays square.
+  const UINT round_corners = 2;
+  DwmSetWindowAttribute(window, 33, &round_corners, sizeof(round_corners));
 }

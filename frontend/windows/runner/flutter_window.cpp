@@ -4,6 +4,7 @@
 #include <shellapi.h>
 
 #include <optional>
+#include <windowsx.h>
 
 #include "flutter/generated_plugin_registrant.h"
 #include "flutter/method_channel.h"
@@ -20,6 +21,23 @@ namespace {
 // Files are dropped on the Flutter view, which fills the window: pass them on.
 LRESULT CALLBACK ViewProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
                           UINT_PTR id, DWORD_PTR) {
+  if (message == WM_NCHITTEST) {
+    // The view fills the whole window (the native title bar is removed), so
+    // let the outer resize band fall through to the top-level window, which
+    // owns the resize cursors.
+    const LONG border_x = ::GetSystemMetrics(SM_CXSIZEFRAME) +
+                          ::GetSystemMetrics(SM_CXPADDEDBORDER);
+    const LONG border_y = ::GetSystemMetrics(SM_CYSIZEFRAME) +
+                          ::GetSystemMetrics(SM_CXPADDEDBORDER);
+    POINT pt = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+    RECT rc;
+    ::GetWindowRect(hwnd, &rc);
+    const bool edge = pt.x < rc.left + border_x || pt.x >= rc.right - border_x ||
+                      pt.y < rc.top + border_y || pt.y >= rc.bottom - border_y;
+    if (edge && !::IsZoomed(::GetAncestor(hwnd, GA_ROOT))) {
+      return HTTRANSPARENT;
+    }
+  }
   if (message == WM_DROPFILES) {
     return ::SendMessage(::GetAncestor(hwnd, GA_ROOT), message, wparam, lparam);
   }
@@ -110,12 +128,50 @@ void FlutterWindow::RegisterAppChannels(flutter::FlutterEngine* engine) {
           BOOL attribute = dark ? TRUE : FALSE;
           DwmSetWindowAttribute(window->GetHandle(), 20, &attribute,
                                 sizeof(attribute));
+          // macOS-style hairline around the frame (DWMWA_BORDER_COLOR = 34,
+          // Windows 11): a faint light rim on dark windows, a soft gray one
+          // on light windows. Ignored on Windows 10.
+          const COLORREF border =
+              dark ? RGB(0x53, 0x58, 0x63) : RGB(0xD9, 0xDC, 0xE3);
+          DwmSetWindowAttribute(window->GetHandle(), 34, &border,
+                                sizeof(border));
           result->Success();
           return;
         }
         if (call.method_name() == "bringToFront") {
           window->BringToFront();
           result->Success();
+          return;
+        }
+        if (call.method_name() == "startDrag") {
+          // Hand the drag to the system exactly like a native title-bar
+          // drag: Aero snap, drag-to-top maximize and shake keep working.
+          ::ReleaseCapture();
+          ::SendMessage(window->GetHandle(), WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "toggleZoom") {
+          // The green traffic light: maximize (macOS calls it zoom) or
+          // restore, through the system so animations match.
+          ::SendMessage(window->GetHandle(), WM_NCLBUTTONDBLCLK, HTCAPTION, 0);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "minimize") {
+          ::ShowWindow(window->GetHandle(), SW_MINIMIZE);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "close") {
+          // Same path as the old native close button.
+          ::PostMessage(window->GetHandle(), WM_CLOSE, 0, 0);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "isZoomed") {
+          result->Success(flutter::EncodableValue(
+              ::IsZoomed(window->GetHandle()) != 0));
           return;
         }
         result->NotImplemented();
@@ -161,6 +217,17 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_SIZE && window_channel_) {
+    // Tell the Dart chrome when the window zooms in and out, so the green
+    // traffic light and the layout can follow.
+    const bool zoomed = wparam == SIZE_MAXIMIZED;
+    if (zoomed != zoomed_) {
+      zoomed_ = zoomed;
+      window_channel_->InvokeMethod(
+          "windowZoomed", std::make_unique<flutter::EncodableValue>(zoomed));
+    }
+  }
+
   if (message == WM_DROPFILES) {
     OnFilesDropped(reinterpret_cast<HDROP>(wparam));
     return 0;

@@ -39,6 +39,9 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
 
+  // Whether the window is currently maximized (zoomed).
+  bool zoomed_ = false;
+
   // Restores and focuses the window.
   void BringToFront();
 

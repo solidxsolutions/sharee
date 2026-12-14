@@ -23,3 +23,23 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    # Apple-style typography: Inter is the metric-compatible stand-in for SF
+    # Pro (licensed for Apple platforms only); Inter Display mirrors SF Pro
+    # Display for large titles. See assets/fonts/Inter-OFL.txt.
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: Inter Display
+      fonts:
+        - asset: assets/fonts/InterDisplay-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/InterDisplay-Bold.ttf
+          weight: 700

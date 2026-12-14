@@ -14,13 +14,17 @@ import 'package:provider/provider.dart';
 import 'app.dart';
 import 'core/native_window.dart';
 import 'core/state.dart';
+import 'core/visual/window_chrome.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final AppState state = AppState();
   unawaited(state.start());
-  NativeWindow.listenForDrops(state.stagePaths);
+  NativeWindow.listenForDrops(state.stagePaths,
+      onZoomed: (bool zoomed) => windowZoomed.value = zoomed);
+  unawaited(NativeWindow.isZoomed()
+      .then((bool zoomed) => windowZoomed.value = zoomed));
   AppLifecycleListener(
     onExitRequested: () async {
       await state.onWindowClose();

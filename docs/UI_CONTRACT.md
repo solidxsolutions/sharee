@@ -36,7 +36,8 @@ same workspace: touch **only the files listed as yours**.
   `RiveHero`; never sprinkle raw `RiveAnimation` through pages.
 * **CustomPainter** for: aurora, glass sheen/rims (where blur is too expensive), radar
   pulses, speed sparkline, subtle grain.
-* Typography: Segoe UI Variable family (system). Display titles 26–30, section titles
+* Typography: Inter (bundled with the app; Apple's SF Pro stand-in) with Inter Display
+  for large optical sizes. Display titles 26–30, section titles
   11–12 letter-spaced, body 13, captions 11.
 * Controls are custom (no stock Material buttons): capsules for primary actions,
   macOS-ish rounded rects for secondary, circular icon buttons, glass toggles.
@@ -78,8 +79,8 @@ class AppPalette {
 class AppSpace { static const double xs = 4, s = 8, m = 12, l = 16, xl = 24, xxl = 32; }
 class AppRadius { static const double s = 10, m = 14, l = 20, xl = 26, pill = 999; }
 class AppText {
-  static const String family = 'Segoe UI Variable Text';
-  static const String displayFamily = 'Segoe UI Variable Display';
+  static const String family = 'Inter';
+  static const String displayFamily = 'Inter Display';
   static TextStyle display(BuildContext c, {double size = 28, FontWeight weight = FontWeight.w700});
   static TextStyle title(BuildContext c);    // 15 w600
   static TextStyle body(BuildContext c);     // 13 w400

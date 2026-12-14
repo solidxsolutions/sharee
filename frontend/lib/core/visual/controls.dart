@@ -28,6 +28,7 @@ import 'package:material_ui/material_ui.dart' show Icons, Tooltip;
 import '../platform.dart';
 import '../theme.dart';
 import 'glass.dart';
+import 'window_chrome.dart';
 
 // ---------------------------------------------------------------------------
 // Shared interaction state machine
@@ -250,7 +251,7 @@ class PageHeader extends StatelessWidget {
     );
 
     if (actions.isEmpty) {
-      return titleBlock;
+      return WindowDragArea(child: titleBlock);
     }
 
     if (isNarrow(context)) {
@@ -264,19 +265,23 @@ class PageHeader extends StatelessWidget {
       );
     }
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        Expanded(child: titleBlock),
-        const SizedBox(width: AppSpace.m),
-        Wrap(
-          spacing: AppSpace.s,
-          runSpacing: AppSpace.s,
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: actions,
-        ),
-      ],
+    // The header behaves like a macOS toolbar: dragging it (by the title or
+    // the space around the actions) moves the window.
+    return WindowDragArea(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Expanded(child: titleBlock),
+          const SizedBox(width: AppSpace.m),
+          Wrap(
+            spacing: AppSpace.s,
+            runSpacing: AppSpace.s,
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: actions,
+          ),
+        ],
+      ),
     );
   }
 }
