@@ -267,6 +267,34 @@ class _AuroraPainter extends CustomPainter {
       canvas.restore();
     }
 
+    // Overlapping ribbons give the frosted surfaces a contour to refract.
+    final bool dark = palette.isDark;
+    final Path swell = Path()
+      ..moveTo(0, h * 0.82)
+      ..cubicTo(w * 0.36, h * 1.05, w * 0.62, h * 0.43, w, h * 0.52)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    final Path crest = Path()
+      ..moveTo(0, h * 0.58)
+      ..cubicTo(w * 0.32, h * 0.54, w * 0.55, h * 1.13, w, h * 0.71)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    for (final Path wave in <Path>[swell, crest]) {
+      final Rect bounds = wave.getBounds();
+      canvas.drawPath(wave, Paint()
+        ..shader = ui.Gradient.linear(bounds.topCenter, bounds.bottomCenter,
+          dark
+              ? const <Color>[Color(0x383877FF), Color(0x041086CA)]
+              : const <Color>[Color(0x55FFFFFF), Color(0x144988FF)]));
+      canvas.drawPath(wave, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..shader = ui.Gradient.linear(bounds.topCenter, bounds.bottomCenter,
+          <Color>[Color(dark ? 0x377AD8FF : 0xC0FFFFFF), const Color(0x00FFFFFF)]));
+    }
+
     final ui.Paint? vignette = _vignette;
     if (vignette != null) {
       canvas.drawRect(Offset.zero & size, vignette);
@@ -295,8 +323,8 @@ class _AuroraPainter extends CustomPainter {
         ? <Color>[palette.accent]
         : palette.auroraBlobs;
     final bool dark = palette.isDark;
-    final double peak = dark ? 0.13 : 0.26;
-    final double mid = dark ? 0.045 : 0.09;
+    final double peak = dark ? 0.31 : 0.52;
+    final double mid = dark ? 0.11 : 0.19;
     _glows.clear();
     for (int i = 0; i < 4; i++) {
       final Color color = blobs[i % blobs.length];

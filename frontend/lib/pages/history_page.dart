@@ -113,20 +113,19 @@ class _HistoryList extends StatelessWidget {
         radius: AppRadius.m,
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: ListView.builder(
-        padding: EdgeInsets.zero,
-        shrinkWrap: true,
-        itemExtent: 56,
-        itemCount: history.length,
-        itemBuilder: (BuildContext context, int index) {
-          final HistoryItem item = history[index];
-          return HistoryRow(
-            key: ValueKey<String>(item.id),
-            item: item,
-            onOpen: () => unawaited(state.historyOpen(item.id)),
-            onShow: () => unawaited(state.historyShow(item.id)),
-            onResend: () => unawaited(state.historyResend(item.id)),
-          );
-        },
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
+          itemCount: history.length,
+          itemBuilder: (BuildContext context, int index) {
+            final HistoryItem item = history[index];
+            return HistoryRow(
+              key: ValueKey<String>(item.id),
+              item: item,
+              onOpen: () => unawaited(state.historyOpen(item.id)),
+              onShow: () => unawaited(state.historyShow(item.id)),
+              onResend: () => unawaited(state.historyResend(item.id)),
+            );
+          },
         ),
       ),
     );

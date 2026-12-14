@@ -31,6 +31,16 @@ Future<void> _font(String family, List<String> files) async {
 }
 
 Future<void> _loadFonts() async {
+  await _font('Inter', <String>[
+    'assets/fonts/Inter-Regular.ttf',
+    'assets/fonts/Inter-Medium.ttf',
+    'assets/fonts/Inter-SemiBold.ttf',
+    'assets/fonts/Inter-Bold.ttf',
+  ]);
+  await _font('Inter Display', <String>[
+    'assets/fonts/InterDisplay-SemiBold.ttf',
+    'assets/fonts/InterDisplay-Bold.ttf',
+  ]);
   const String win = 'C:/Windows/Fonts';
   for (final String family in <String>[
     'Segoe UI Variable Text',

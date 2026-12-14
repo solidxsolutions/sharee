@@ -87,6 +87,7 @@ class DialogFrame extends StatelessWidget {
       },
       child: GlassPanel(
         radius: AppRadius.l,
+        blur: 22,
         strong: true,
         padding: padding,
         child: child,

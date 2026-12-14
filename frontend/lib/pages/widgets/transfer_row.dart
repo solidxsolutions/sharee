@@ -1,9 +1,7 @@
 // One transfer row on the Transfers page.
 //
-// Port of `TransferRow` from the old Slint transfers.slint: a tinted
-// direction/status disc, the file title with the detail on the right, the
-// "From/To <peer> · <link> · <state> · code <code>" meta line, a progress bar
-// coloured by state and the state-dependent action buttons.
+// File and peer information sits beside the actions. Progress and verification
+// details use the full width so they stay readable on phones.
 
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Icon, Icons;
@@ -49,8 +47,7 @@ class TransferRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     // Neither running, finished, failed nor paused: cancelled.
-    final bool stopped =
-        !item.active && !item.done && !item.failed && !item.paused;
+    final bool stopped = !item.active && !item.done && !item.failed && !item.paused;
     final Color tone = item.failed
         ? palette.danger
         : item.done
@@ -90,11 +87,7 @@ class TransferRow extends StatelessWidget {
 
     final List<Widget> actions = <Widget>[
       if (item.active && item.canPause && onPause != null)
-        IconCircleButton(
-          icon: Icons.pause_rounded,
-          tooltip: 'Pause',
-          onPressed: onPause,
-        ),
+        IconCircleButton(icon: Icons.pause_rounded, tooltip: 'Pause', onPressed: onPause),
       if (item.paused && onResume != null)
         IconCircleButton(
           icon: Icons.play_arrow_rounded,
@@ -124,126 +117,98 @@ class TransferRow extends StatelessWidget {
           onPressed: onCancel,
         ),
       if (!item.active && onDismiss != null)
-        IconCircleButton(
-          icon: Icons.close_rounded,
-          tooltip: 'Dismiss',
-          onPressed: onDismiss,
-        ),
+        IconCircleButton(icon: Icons.close_rounded, tooltip: 'Dismiss', onPressed: onDismiss),
     ];
 
     // Only running and paused transfers show a progress bar.
     final bool bar = item.active || item.paused;
-    return SizedBox(
-      height: MediaQuery.textScalerOf(context).scale(
-        (bar ? 88 : 68) + (isNarrow(context) && item.detail.isNotEmpty ? 18 : 0),
-      ),
-      child: GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: <Widget>[
-            Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
-              child: Icon(glyph, size: 16, color: tone),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.body(context).copyWith(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (item.detail.isNotEmpty && !isNarrow(context)) ...<Widget>[
-                        const SizedBox(width: 8),
-                        Text(
-                          item.detail,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: AppText.secondary(context).copyWith(
-                            fontSize: 12,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    _meta(item),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.secondary(context).copyWith(
-                      fontSize: 12,
-                      color: item.failed
-                          ? palette.danger
-                          : palette.textSecondary,
-                    ),
-                  ),
-                  if (item.detail.isNotEmpty && isNarrow(context))
+    return GlassCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
+                child: Icon(glyph, size: 16, color: tone),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
                     Text(
-                      item.detail,
-                      maxLines: 1,
+                      item.title,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.secondary(context).copyWith(fontSize: 12),
+                      style: AppText.body(context).copyWith(fontWeight: FontWeight.w600),
                     ),
-                  if (bar) const SizedBox(height: 8),
-                  if (bar) AppProgressBar(
-                    value: item.progress,
-                    indeterminate: item.indeterminate,
-                    color: progressColor,
-                    height: 5,
-                  ),
-                ],
-              ),
-            ),
-            if (actions.isNotEmpty) ...<Widget>[
-              const SizedBox(width: 10),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  for (int i = 0; i < actions.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(width: 2),
-                    actions[i],
+                    const SizedBox(height: 3),
+                    Text(
+                      '${item.incoming ? 'From' : 'To'} ${item.peer}'
+                      '${item.link.isEmpty ? '' : ' · ${item.link}'}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.secondary(context),
+                    ),
                   ],
-                ],
+                ),
               ),
+              if (actions.isNotEmpty) ...<Widget>[
+                const SizedBox(width: 10),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    for (int i = 0; i < actions.length; i++) ...<Widget>[
+                      if (i > 0) const SizedBox(width: 2),
+                      actions[i],
+                    ],
+                  ],
+                ),
+              ],
             ],
+          ),
+          if (item.code.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              'Verification code  ${item.code}',
+              style: AppText.body(context)
+                  .copyWith(color: palette.accentText, fontWeight: FontWeight.w600),
+            ),
           ],
-        ),
+          if (bar) ...<Widget>[
+            const SizedBox(height: 12),
+            AppProgressBar(
+              value: item.progress,
+              indeterminate: item.indeterminate,
+              color: progressColor,
+              height: 5,
+            ),
+          ],
+          const SizedBox(height: 9),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            runSpacing: 4,
+            children: <Widget>[
+              Text(
+                item.state,
+                style: AppText.secondary(context).copyWith(
+                  color: item.active ? palette.accentText : tone,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (item.detail.isNotEmpty) Text(item.detail, style: AppText.secondary(context)),
+            ],
+          ),
+        ],
       ),
     );
-  }
-
-  /// `From/To <peer> · <link> · <state> · code <code>` (same as the Slint UI).
-  static String _meta(TransferItem item) {
-    final StringBuffer buffer = StringBuffer(item.incoming ? 'From ' : 'To ')
-      ..write(item.peer);
-    if (item.link.isNotEmpty) {
-      buffer.write('  ·  ');
-      buffer.write(item.link);
-    }
-    buffer.write('  ·  ');
-    buffer.write(item.state);
-    if (item.code.isNotEmpty) {
-      buffer.write('  ·  code ');
-      buffer.write(item.code);
-    }
-    return buffer.toString();
   }
 }

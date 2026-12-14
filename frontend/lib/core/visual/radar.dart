@@ -189,6 +189,21 @@ class _RadarPainter extends CustomPainter {
       canvas.drawCircle(center, radius * 0.56, glow);
     }
 
+    // A glass lens under the range rings, with light catching the upper edge.
+    final Rect lens = Rect.fromCircle(center: center, radius: radius * 0.82);
+    canvas.drawOval(lens, Paint()
+      ..shader = ui.Gradient.linear(lens.topLeft, lens.bottomRight, <Color>[
+        const Color(0x38FFFFFF), color.withValues(alpha: 0.06),
+        const Color(0x16FFFFFF),
+      ]));
+    canvas.drawOval(lens.deflate(0.75), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..shader = ui.Gradient.linear(lens.topLeft, lens.bottomRight, <Color>[
+        const Color(0xA8FFFFFF), color.withValues(alpha: 0.04),
+        const Color(0x55FFFFFF),
+      ]));
+
     // 2. Faint static range rings.
     for (int i = 0; i < _staticRings.length; i++) {
       canvas.drawCircle(center, radius * _staticRadii[i], _staticRings[i]);
@@ -266,7 +281,7 @@ class _RadarPainter extends CustomPainter {
         ui.Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1
-          ..color = color.withValues(alpha: i.isEven ? 0.10 : 0.06),
+          ..color = color.withValues(alpha: i.isEven ? 0.22 : 0.12),
       );
       _staticRadii.add(staticRadii[i]);
     }

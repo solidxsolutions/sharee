@@ -2,7 +2,7 @@
 // ways to send to it. Clicking the card sends files.
 
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons;
+import 'package:material_ui/material_ui.dart' show Icon, Icons, Tooltip;
 
 import '../../core/models.dart';
 import '../../core/theme.dart';
@@ -51,9 +51,9 @@ class PeerCard extends StatelessWidget {
         staged && onSendStaged != null ? onSendStaged! : onSendFiles;
 
     return GlassCard(
-      onTap: onTap,
+      onTap: peer.busy ? null : onTap,
       semanticLabel: 'Send files to ${peer.name}',
-      padding: const EdgeInsets.all(AppSpace.l),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -83,44 +83,24 @@ class PeerCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (peer.signal >= 0) _SignalBars(bars: peer.signal),
+              if (peer.trusted) ...<Widget>[
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Trusted device',
+                  child: Icon(Icons.verified_user_outlined, size: 17,
+                      color: palette.accentText, semanticLabel: 'Trusted device'),
+                ),
+              ],
+              if (peer.signal >= 0) ...<Widget>[
+                const SizedBox(width: 10),
+                _SignalBars(bars: peer.signal),
+              ],
             ],
           ),
           const SizedBox(height: AppSpace.m),
-          SizedBox(
-            height: MediaQuery.textScalerOf(context).scale(22),
-            // One line; a tag that doesn't fit is left out.
-            child: Wrap(
-              clipBehavior: Clip.hardEdge,
-              spacing: 5,
-              runSpacing: 5,
-              children: <Widget>[
-                if (peer.lan)
-                  const TagPill(label: 'Same network', icon: Icons.lan_outlined),
-                if (peer.direct)
-                  const TagPill(
-                    label: 'Wi-Fi Direct',
-                    icon: Icons.wifi_tethering,
-                  ),
-                if (!peer.lan && !peer.direct && (peer.bt || peer.ble))
-                  const TagPill(
-                    label: 'Nearby',
-                    icon: Icons.bluetooth,
-                    active: false,
-                  ),
-                if (peer.trusted)
-                  const TagPill(
-                    label: 'Trusted',
-                    icon: Icons.verified_user_outlined,
-                    active: false,
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpace.l),
           if (staged)
             PushButton(
-              label: 'Send here',
+              label: peer.busy ? 'Connecting…' : 'Send here',
               icon: Icons.send_rounded,
               kind: PushButtonKind.primary,
               onPressed: peer.busy ? null : onSendStaged,
@@ -130,7 +110,7 @@ class PeerCard extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   child: PushButton(
-                    label: 'Send files',
+                    label: peer.busy ? 'Connecting…' : 'Send files',
                     icon: Icons.upload_rounded,
                     onPressed: peer.busy ? null : onSendFiles,
                   ),
@@ -156,7 +136,7 @@ class PeerCard extends StatelessWidget {
   }
 }
 
-/// Accent gradient initials avatar with optional busy halo and trusted shield.
+/// Initials avatar with a halo while connecting.
 class _PeerAvatar extends StatelessWidget {
   const _PeerAvatar({required this.peer});
 

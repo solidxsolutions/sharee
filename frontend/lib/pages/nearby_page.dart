@@ -102,12 +102,11 @@ class NearbyPage extends StatelessWidget {
                       child: PageEmptyState(
                         title: 'No devices yet',
                         message:
-                            'Open Sharee on the other device. It shows up here if '
-                            'it’s on the same Wi-Fi or cable, or close by with '
-                            'Bluetooth on.',
-                        visualSize: 180,
+                            'Open Sharee on the other device. Connect both devices '
+                            'to the same network or turn on Wi-Fi and Bluetooth.',
+                        visualSize: 224,
                         visual: RadarVisual(
-                          size: 180,
+                          size: 224,
                           center: _RadarCenter(initials: _initialsFor(state)),
                         ),
                       ),
@@ -122,7 +121,7 @@ class NearbyPage extends StatelessWidget {
             ),
           ),
         ),
-        _RadioFooter(status: state.radioStatus),
+        if (state.radioStatus.isNotEmpty) _RadioFooter(status: state.radioStatus),
       ],
     );
   }
@@ -138,19 +137,15 @@ class NearbyPage extends StatelessWidget {
 
   static String _subtitleFor(int peers, bool staged) {
     if (peers == 0) {
-      return 'Looking for devices running Sharee…';
+      return 'Searching for nearby devices…';
     }
     if (staged) {
       return 'Choose which device to send to';
     }
     if (onAndroid) {
-      return peers == 1
-          ? '1 device nearby. Tap it to send.'
-          : '$peers devices nearby. Tap one to send.';
+      return peers == 1 ? 'Tap the device to send files.' : 'Tap a device to send files.';
     }
-    return peers == 1
-        ? '1 device nearby. Click it, or drop files here, to send.'
-        : '$peers devices nearby. Click one, or drop files here, to send.';
+    return 'Select a device or drop files here to send.';
   }
 }
 
@@ -175,14 +170,10 @@ class _PeerGrid extends StatelessWidget {
         final double width = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : 900;
-        final int columns = math.max(1, (width / 250).floor());
         const double gap = AppSpace.m;
-        final double cardWidth = columns <= 1
-            ? width
-            : math.min(
-                320,
-                math.max(0, (width - gap * (columns - 1)) / columns),
-              );
+        final double minWidth = onAndroid ? 300 : 270;
+        final int columns = math.max(1, ((width + gap) / (minWidth + gap)).floor());
+        final double cardWidth = (width - gap * (columns - 1)) / columns;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.only(top: 2, bottom: AppSpace.m),
@@ -323,18 +314,20 @@ class _RadarCenter extends StatelessWidget {
         alignment: Alignment.center,
         children: <Widget>[
           Container(
-            width: 58,
-            height: 58,
+            width: 68,
+            height: 68,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+              border: Border.all(color: const Color(0x89FFFFFF), width: 1.5),
+              gradient: const RadialGradient(
+                center: Alignment(-0.42, -0.68),
+                radius: 0.94,
                 colors: <Color>[
-                  Color.lerp(palette.accent, const Color(0xFFFFFFFF), 0.22)!,
-                  palette.accent,
+                  Color(0xFF9DE7FF), Color(0xFF368DFF),
+                  Color(0xFF154BDB), Color(0xFF468CFF),
                 ],
+                stops: <double>[0, 0.32, 0.83, 1],
               ),
               boxShadow: <BoxShadow>[
                 BoxShadow(
@@ -457,7 +450,7 @@ class _RadioFooter extends StatelessWidget {
           Expanded(
             child: Text(
               status,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppText.caption(context)
                   .copyWith(fontSize: 11.5, color: palette.textTertiary),

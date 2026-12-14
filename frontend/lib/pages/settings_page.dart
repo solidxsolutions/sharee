@@ -85,11 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: 'Changes apply immediately.',
               ),
               const SizedBox(height: AppSpace.l),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child:
-                    _TabBar(labels: _tabs, selected: _tab, onSelect: _select),
-              ),
+              _TabBar(labels: _tabs, selected: _tab, onSelect: _select),
             ],
           ),
         ),
@@ -804,8 +800,9 @@ class _TabBar extends StatelessWidget {
         color: palette.track,
         borderRadius: BorderRadius.circular(AppRadius.m),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        runSpacing: 2,
         children: <Widget>[
           for (int i = 0; i < labels.length; i++)
             Pressable(
@@ -815,9 +812,9 @@ class _TabBar extends StatelessWidget {
               builder: (BuildContext context, InteractionState state) {
                 final bool on = i == selected;
                 return Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 8,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isNarrow(context) ? 10 : 15,
+                    vertical: onAndroid ? 10 : 8,
                   ),
                   decoration: BoxDecoration(
                     color: on
@@ -825,7 +822,7 @@ class _TabBar extends StatelessWidget {
                             ? const Color(0x2EFFFFFF)
                             : const Color(0xFFFFFFFF))
                         : const Color(0x00000000),
-                    borderRadius: BorderRadius.circular(AppRadius.m - 3),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     border: Border.all(
                       color: state.focused
                           ? palette.accent
@@ -969,7 +966,7 @@ class _SettingsRow extends StatelessWidget {
               children: <Widget>[
                 labels,
                 const SizedBox(height: AppSpace.s),
-                Align(alignment: Alignment.centerRight, child: controls),
+                Align(alignment: Alignment.centerLeft, child: controls),
               ],
             ),
           );
@@ -1004,7 +1001,7 @@ class _Well extends StatelessWidget {
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: palette.track,
-        borderRadius: BorderRadius.circular(AppRadius.s),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(
           color: focused
               ? palette.accent.withValues(alpha: 0.65)

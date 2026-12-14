@@ -183,7 +183,7 @@ class _AppShellState extends State<AppShell> {
         children: <Widget>[
           // The macOS-style window header: traffic lights on the left, the
           // app name centred, the whole bar drags the window.
-          const _MacTitleBar(),
+          if (!onAndroid) const _MacTitleBar(),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(AppSpace.m, 0, AppSpace.m, AppSpace.m),
@@ -400,63 +400,71 @@ class _Sidebar extends StatelessWidget {
 
     return GlassPanel(
       radius: AppRadius.l,
-      padding: const EdgeInsets.fromLTRB(AppSpace.m, AppSpace.l, AppSpace.m, AppSpace.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _BrandRow(state: state),
-          const SizedBox(height: AppSpace.l),
-          _NavItem(
-            icon: Icons.radar,
-            label: 'Nearby',
-            selected: state.page == 0,
-            onTap: () => state.setPage(0),
-          ),
-          const SizedBox(height: 2),
-          _NavItem(
-            icon: Icons.swap_horiz,
-            label: 'Transfers',
-            selected: state.page == 1,
-            badge: state.activeCount,
-            onTap: () => state.setPage(1),
-          ),
-          const SizedBox(height: 2),
-          _NavItem(
-            icon: Icons.history,
-            label: 'History',
-            selected: state.page == 2,
-            onTap: () => state.setPage(2),
-          ),
-          const SizedBox(height: 2),
-          _NavItem(
-            icon: Icons.settings,
-            label: 'Settings',
-            selected: state.page == 3,
-            onTap: () => state.setPage(3),
-          ),
-          const Spacer(),
-          if (state.settings != null) ...<Widget>[
-          Container(height: 1, color: palette.separator),
-          const SizedBox(height: AppSpace.m),
-          Text(
-            'Who can send to $thisDevice',
-            style: AppText.caption(context).copyWith(
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.4,
+      blur: 22,
+      padding: const EdgeInsets.fromLTRB(14, 20, 14, 18),
+      child: CustomScrollView(
+        slivers: <Widget>[
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                _BrandRow(state: state),
+                const SizedBox(height: AppSpace.l),
+                _NavItem(
+                  icon: Icons.radar,
+                  label: 'Nearby',
+                  selected: state.page == 0,
+                  onTap: () => state.setPage(0),
+                ),
+                const SizedBox(height: 2),
+                _NavItem(
+                  icon: Icons.swap_horiz,
+                  label: 'Transfers',
+                  selected: state.page == 1,
+                  badge: state.activeCount,
+                  onTap: () => state.setPage(1),
+                ),
+                const SizedBox(height: 2),
+                _NavItem(
+                  icon: Icons.history,
+                  label: 'History',
+                  selected: state.page == 2,
+                  onTap: () => state.setPage(2),
+                ),
+                const SizedBox(height: 2),
+                _NavItem(
+                  icon: Icons.settings,
+                  label: 'Settings',
+                  selected: state.page == 3,
+                  onTap: () => state.setPage(3),
+                ),
+                const Spacer(),
+                if (state.settings != null) ...<Widget>[
+                Container(height: 1, color: palette.separator),
+                const SizedBox(height: AppSpace.m),
+                Text(
+                  'Who can send to $thisDevice',
+                  style: AppText.caption(context).copyWith(
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: AppSpace.s),
+                AppDropdown<int>(
+                  value: receiveMode,
+                  items: const <int>[0, 1, 2, 3],
+                  labelOf: (int value) =>
+                      SettingsModel.receiveModeLabels[value.clamp(0, SettingsModel.receiveModeLabels.length - 1)],
+                  onChanged: (int value) =>
+                      context.read<AppState>().setSetting('receive_mode', value),
+                ),
+                const SizedBox(height: AppSpace.l),
+                ],
+                _DeviceTile(state: state),
+              ],
             ),
           ),
-          const SizedBox(height: AppSpace.s),
-          AppDropdown<int>(
-            value: receiveMode,
-            items: const <int>[0, 1, 2, 3],
-            labelOf: (int value) =>
-                SettingsModel.receiveModeLabels[value.clamp(0, SettingsModel.receiveModeLabels.length - 1)],
-            onChanged: (int value) =>
-                context.read<AppState>().setSetting('receive_mode', value),
-          ),
-          const SizedBox(height: AppSpace.l),
-          ],
-          _DeviceTile(state: state),
         ],
       ),
     );
@@ -478,7 +486,7 @@ class _BrandRow extends StatelessWidget {
           width: 30,
           height: 30,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
+            shape: BoxShape.circle,
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -566,13 +574,13 @@ class _BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.glassFillStrong,
-        border: Border(top: BorderSide(color: palette.separator)),
-      ),
-      child: SafeArea(
-        top: false,
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+      child: GlassPanel(
+        radius: AppRadius.pill,
+        blur: 20,
+        padding: const EdgeInsets.all(5),
         child: Row(
           children: <Widget>[
             for (int i = 0; i < _items.length; i++)
@@ -595,9 +603,12 @@ class _BottomNav extends StatelessWidget {
     final bool selected = state.page == i;
     final int badge = i == 1 ? state.activeCount : 0;
     return Container(
-      // Opaque to touch across its whole area.
-      color: Colors.transparent,
-      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: BoxDecoration(
+        color: selected ? palette.accentSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(color: selected ? palette.glassBorder : Colors.transparent),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 7),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -724,15 +735,23 @@ class _NavItem extends StatelessWidget {
       semanticLabel: label,
       semanticButton: true,
       builder: (BuildContext context, InteractionState state) => Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 13),
         decoration: BoxDecoration(
           color: selected
               ? palette.accentSoft
               : palette.track.withValues(alpha: palette.track.a * state.hover),
-          borderRadius: BorderRadius.circular(AppRadius.s),
+          gradient: selected
+              ? LinearGradient(colors: <Color>[
+                  palette.accent.withValues(alpha: palette.isDark ? 0.30 : 0.16),
+                  palette.accent.withValues(alpha: 0.04),
+                ])
+              : null,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
           border: Border.all(
-            color: state.focused ? palette.accent : Colors.transparent,
+            color: state.focused
+                ? palette.accent
+                : selected ? palette.glassHighlight.withValues(alpha: 0.34) : Colors.transparent,
           ),
         ),
         child: Row(
@@ -995,7 +1014,8 @@ class _ToastPill extends StatelessWidget {
     final AppPalette palette = AppPalette.of(context);
 
     return GlassPanel(
-      radius: AppRadius.m,
+      radius: AppRadius.pill,
+      blur: 18,
       strong: true,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       border: error ? palette.danger.withValues(alpha: 0.55) : palette.glassBorder,

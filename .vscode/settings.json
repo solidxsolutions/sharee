@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "frontend/windows"
+    "cmake.sourceDirectory": "frontend/windows",
+    "cmake.ignoreCMakeListsMissing": true
 }

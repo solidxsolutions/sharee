@@ -103,7 +103,7 @@ class GlassPanel extends StatelessWidget {
         painter: _OuterShadowPainter(
           color: palette.shadow,
           radius: radius,
-          sigma: strong ? 14 : 6,
+          sigma: strong ? 18 : 10,
         ),
         child: surface,
       );
@@ -346,19 +346,29 @@ class _GlassSurfacePainter extends CustomPainter {
     final double r = math.min(radius, math.min(size.width, size.height) / 2);
     final RRect rrect = RRect.fromRectAndRadius(rect, Radius.circular(r));
 
-    // 1. Translucent material.
     canvas.drawRRect(rrect, Paint()..color = fill);
 
-    // 2. Hairline rim.
+    // A broad upper reflection and a narrow return along the lower edge.
+    final Offset start = rect.topLeft;
+    final Offset end = rect.bottomRight;
+    final Color clear = highlight.withValues(alpha: 0);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        rect.deflate(0.5),
-        Radius.circular(math.max(r - 0.5, 0)),
-      ),
+      rrect,
+      Paint()
+        ..shader = ui.Gradient.linear(start, end, <Color>[
+          highlight.withValues(alpha: highlight.a * (strong ? 0.16 : 0.32)),
+          clear,
+          highlight.withValues(alpha: highlight.a * 0.09),
+        ], const <double>[0, 0.58, 1]),
+    );
+    canvas.drawRRect(
+      rrect.deflate(0.65),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = rim,
+        ..strokeWidth = 1.3
+        ..shader = ui.Gradient.linear(start, end, <Color>[
+          highlight, rim, rim.withValues(alpha: rim.a * 0.45), highlight,
+        ], const <double>[0, 0.34, 0.68, 1]),
     );
 
     // 3. Grain (optional): the same deterministic painter as the backdrop, but

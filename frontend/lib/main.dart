@@ -5,8 +5,8 @@
 // right away with a "starting" screen while the engine is found or started.
 
 import 'dart:async';
-import 'dart:io' show Platform;
-import 'dart:ui' show AppExitResponse;
+import 'dart:io' show File, FileMode, Platform;
+import 'dart:ui' show AppExitResponse, PlatformDispatcher;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -49,6 +49,21 @@ Future<void> main() async {
         'theme', themeOverride.toLowerCase() == 'dark' ? 2 : 1);
   }
 
+  // Debug hook: SHAREE_UI_LOG=<file> appends every uncaught UI error (build
+  // failures, layout overflows, unhandled async errors) to that file, so a
+  // broken frame can be diagnosed without a debugger attached.
+  final String? uiLog = Platform.environment['SHAREE_UI_LOG'];
+  if (uiLog != null && uiLog.isNotEmpty) {
+    FlutterError.onError = (FlutterErrorDetails details) {
+      FlutterError.presentError(details);
+      logUiError(uiLog, details.toString());
+    };
+    PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+      logUiError(uiLog, 'Uncaught: $error\n$stack');
+      return true;
+    };
+  }
+
   runApp(
     MultiProvider(
       providers: [
@@ -57,4 +72,15 @@ Future<void> main() async {
       child: const ShareeApp(),
     ),
   );
+}
+
+/// Appends [text] to the debug UI log; never throws.
+void logUiError(String path, String text) {
+  try {
+    File(path).writeAsStringSync(
+        '--- ${DateTime.now().toIso8601String()}\n$text\n\n',
+        mode: FileMode.append, flush: true);
+  } catch (_) {
+    // Logging must never take the app down.
+  }
 }

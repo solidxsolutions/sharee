@@ -186,29 +186,29 @@ Win32Window::MessageHandler(HWND hwnd,
                             LPARAM const lparam) noexcept {
   switch (message) {
     case WM_NCCALCSIZE: {
-      if (wparam == FALSE) {
-        // The screen-coordinate query (AdjustWindowRect-style): leaving the
-        // RECT as the proposed window rectangle answers "the client area is
-        // the whole window", which removes the native title bar and frame.
-        // This is the form this Windows 11 build actually sends.
-        return 0;
+      // A minimized window keeps the stock (empty) client rectangle.
+      if (::IsIconic(hwnd)) {
+        break;
       }
-      // The window-relative NCCALCSIZE_PARAMS form: the client area covers
-      // the whole window.
-      if (wparam == TRUE) {
-        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
-        const LONG width = params->rgrc[0].right - params->rgrc[0].left;
-        const LONG height = params->rgrc[0].bottom - params->rgrc[0].top;
-        // The client covers the whole window even when maximized: a zoomed
-        // window's frame overhangs the monitor edges, so the content runs
-        // edge to edge with no DWM-filled bands around it.
-        params->rgrc[0].left = 0;
-        params->rgrc[0].top = 0;
-        params->rgrc[0].right = width;
-        params->rgrc[0].bottom = height;
-        return 0;
+      // Both forms give the proposed top-level rectangle in screen coordinates.
+      // Keep its origin so Windows places the Flutter child inside this window.
+      RECT* client = wparam
+          ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0]
+          : reinterpret_cast<RECT*>(lparam);
+      if (::IsZoomed(hwnd)) {
+        // The maximized frame extends past the work area. Keep the title
+        // controls and page edges inside the visible part of the monitor.
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        const HMONITOR display =
+            ::MonitorFromRect(client, MONITOR_DEFAULTTONEAREST);
+        RECT visible{};
+        if (::GetMonitorInfo(display, &monitor) &&
+            ::IntersectRect(&visible, client, &monitor.rcWork)) {
+          *client = visible;
+        }
       }
-      break;
+      return 0;
     }
 
     case WM_NCHITTEST: {
@@ -272,7 +272,14 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
-      RECT rect = GetClientArea();
+      // A minimized window only has a small placeholder rectangle, and with
+      // the title bar removed the client would cover all of it. Report the
+      // empty client size the stock runner does, so the engine treats the
+      // view as hidden instead of laying the whole UI out inside that sliver.
+      RECT rect = {};
+      if (wparam != SIZE_MINIMIZED) {
+        rect = GetClientArea();
+      }
       if (child_content_ != nullptr) {
         // Size and position the child window.
         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,

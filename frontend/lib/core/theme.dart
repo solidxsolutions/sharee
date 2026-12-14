@@ -27,10 +27,10 @@ class AppSpace {
 class AppRadius {
   const AppRadius._();
 
-  static const double s = 10;
-  static const double m = 14;
-  static const double l = 20;
-  static const double xl = 26;
+  static const double s = 18;
+  static const double m = 25;
+  static const double l = 32;
+  static const double xl = 38;
   static const double pill = 999;
 }
 
@@ -133,23 +133,23 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// Light appearance: airy blue/lilac/peach aurora, white frosted glass.
   static AppPalette light() => const AppPalette(
         isDark: false,
-        bgTop: Color(0xFFF1F5FC),
-        bgMid: Color(0xFFF4F5FA),
-        bgBottom: Color(0xFFF7F5F6),
+        bgTop: Color(0xFFE4EEFF),
+        bgMid: Color(0xFFF1F3FF),
+        bgBottom: Color(0xFFDBF3FF),
         auroraBlobs: [
-          Color(0xFF9FC5FF), // blue
-          Color(0xFFC9B8FF), // lilac
-          Color(0xFFFFC6A8), // peach
+          Color(0xFF83C3FF), // blue
+          Color(0xFFC2AEFF), // lilac
+          Color(0xFFFFBFCF), // peach
           Color(0xFFA8E6D8), // mint
         ],
-        glassFill: Color(0xB8FFFFFF),
-        glassFillStrong: Color(0xFAFFFFFF),
-        glassBorder: Color(0x1A1B2A4A),
+        glassFill: Color(0x84FFFFFF),
+        glassFillStrong: Color(0xDBFFFFFF),
+        glassBorder: Color(0x33FFFFFF),
         glassHighlight: Color(0xF2FFFFFF),
         textPrimary: Color(0xFF1D1D1F),
-        textSecondary: Color(0xFF5A6270),
-        textTertiary: Color(0xFF78808E),
-        accent: Color(0xFF0B6BF2),
+        textSecondary: Color(0xFF46516A),
+        textTertiary: Color(0xFF4E5B72),
+        accent: Color(0xFF0765E3),
         accentSoft: Color(0x1A0B6BF2),
         accentText: Color(0xFF0A5BD0),
         danger: Color(0xFFD92D20),
@@ -161,32 +161,32 @@ class AppPalette extends ThemeExtension<AppPalette> {
         cardFill: Color(0xD9FFFFFF),
         cardBorder: Color(0x141B2A4A),
         separator: Color(0x141B2A4A),
-        shadow: Color(0x1A1B2A4A),
+        shadow: Color(0x24213468),
         track: Color(0x141B2A4A),
       );
 
   /// Dark appearance: deep navy/indigo/teal aurora, smoke-coloured glass.
   static AppPalette dark() => const AppPalette(
         isDark: true,
-        bgTop: Color(0xFF0F1420),
-        bgMid: Color(0xFF0E131D),
-        bgBottom: Color(0xFF0D131A),
+        bgTop: Color(0xFF10172C),
+        bgMid: Color(0xFF091326),
+        bgBottom: Color(0xFF09152B),
         auroraBlobs: [
           Color(0xFF2D5BFF), // electric blue
           Color(0xFF6B4DFF), // indigo
           Color(0xFF00A3A3), // teal
           Color(0xFF27407A), // dusk blue
         ],
-        glassFill: Color(0x0FFFFFFF),
-        glassFillStrong: Color(0xFA1C2331),
-        glassBorder: Color(0x1FFFFFFF),
-        glassHighlight: Color(0x33FFFFFF),
+        glassFill: Color(0x16FFFFFF),
+        glassFillStrong: Color(0xDB162338),
+        glassBorder: Color(0x2DFFFFFF),
+        glassHighlight: Color(0x80FFFFFF),
         textPrimary: Color(0xFFF5F5F7),
-        textSecondary: Color(0xFFA9B1BF),
-        textTertiary: Color(0xFF858E9D),
+        textSecondary: Color(0xFFCCD8EA),
+        textTertiary: Color(0xFFBCCBE2),
         accent: Color(0xFF2F7DF6),
         accentSoft: Color(0x2E2F7DF6),
-        accentText: Color(0xFF7FB2FF),
+        accentText: Color(0xFFA1D3FF),
         danger: Color(0xFFFF6961),
         dangerSoft: Color(0x24FF6961),
         success: Color(0xFF4ADE80),
@@ -196,7 +196,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
         cardFill: Color(0x12FFFFFF),
         cardBorder: Color(0x1AFFFFFF),
         separator: Color(0x14FFFFFF),
-        shadow: Color(0x66000000),
+        shadow: Color(0x47000A23),
         track: Color(0x1FFFFFFF),
       );
 

@@ -147,7 +147,11 @@ void FlutterWindow::RegisterAppChannels(flutter::FlutterEngine* engine) {
           // Hand the drag to the system exactly like a native title-bar
           // drag: Aero snap, drag-to-top maximize and shake keep working.
           ::ReleaseCapture();
-          ::SendMessage(window->GetHandle(), WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          POINT cursor;
+          ::GetCursorPos(&cursor);
+          const LPARAM position = MAKELPARAM(cursor.x, cursor.y);
+          ::SendMessage(window->GetHandle(), WM_NCLBUTTONDOWN, HTCAPTION,
+                        position);
           result->Success();
           return;
         }

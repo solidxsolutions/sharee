@@ -254,33 +254,36 @@ class PageHeader extends StatelessWidget {
       return WindowDragArea(child: titleBlock);
     }
 
-    if (isNarrow(context)) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          titleBlock,
-          const SizedBox(height: AppSpace.m),
-          Wrap(spacing: AppSpace.s, runSpacing: AppSpace.s, children: actions),
-        ],
-      );
-    }
-
-    // The header behaves like a macOS toolbar: dragging it (by the title or
-    // the space around the actions) moves the window.
     return WindowDragArea(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          Expanded(child: titleBlock),
-          const SizedBox(width: AppSpace.m),
-          Wrap(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+          final double inlineWidth = actions.length == 1 ? 300 : 510;
+          final bool stack = constraints.maxWidth < inlineWidth * scale;
+          final Widget buttons = Wrap(
             spacing: AppSpace.s,
             runSpacing: AppSpace.s,
-            alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: actions,
-          ),
-        ],
+          );
+          if (stack) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                titleBlock,
+                const SizedBox(height: AppSpace.m),
+                buttons,
+              ],
+            );
+          }
+          return Row(
+            children: <Widget>[
+              Expanded(child: titleBlock),
+              const SizedBox(width: AppSpace.m),
+              buttons,
+            ],
+          );
+        },
       ),
     );
   }
@@ -384,11 +387,11 @@ class _PushButtonSurface extends StatelessWidget {
     final double hover = state.hover;
     final double press = state.pressed;
 
-    final double height = touch(compact ? 28.0 : 34.0);
+    final double height = touch(compact ? 30.0 : 38.0);
     final double horizontalPadding = compact ? 11.0 : 15.0;
     final double fontSize = compact ? 12.0 : 13.0;
 
-    final BorderRadius radius = BorderRadius.circular(AppRadius.s);
+    final BorderRadius radius = BorderRadius.circular(AppRadius.pill);
 
     late final Color foreground;
     Color? solidFill;
@@ -399,6 +402,14 @@ class _PushButtonSurface extends StatelessWidget {
       case PushButtonKind.primary:
         foreground = const Color(0xFFFFFFFF);
         solidFill = _sink(_lift(palette.accent, 0.10 * hover), 0.12 * press);
+        borderColor = const Color(0x55FFFFFF);
+        shadows = <BoxShadow>[
+          BoxShadow(
+            color: palette.accent.withValues(alpha: 0.27),
+            blurRadius: 13,
+            offset: const Offset(0, 4),
+          ),
+        ];
         break;
       case PushButtonKind.danger:
         // Outlined red: a filled red button would shout louder than the page's
@@ -413,7 +424,7 @@ class _PushButtonSurface extends StatelessWidget {
         foreground = palette.textPrimary;
         solidFill = palette.isDark
             ? Color.lerp(const Color(0x14FFFFFF), const Color(0x2BFFFFFF), hover)
-            : Color.lerp(const Color(0xFFFFFFFF), const Color(0xFFEEF2F9), hover);
+            : Color.lerp(const Color(0xA6FFFFFF), const Color(0xEFFFFFFF), hover);
         borderColor = palette.glassBorder;
         break;
       case PushButtonKind.ghost:
@@ -445,6 +456,13 @@ class _PushButtonSurface extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
           color: solidFill,
+          gradient: kind == PushButtonKind.primary
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[_lift(solidFill!, 0.14), _sink(solidFill, 0.10)],
+                )
+              : null,
           borderRadius: radius,
           border: borderColor == null
               ? null
@@ -531,13 +549,13 @@ class IconCircleButton extends StatelessWidget {
           final double hover = state.hover;
           final Color baseTint = tint ?? palette.textSecondary;
           final Color fill = Color.lerp(
-            const Color(0x00000000),
-            palette.track,
+            palette.isDark ? const Color(0x10FFFFFF) : const Color(0x65FFFFFF),
+            palette.accentSoft,
             hover,
           )!;
           final Color border = state.focused
               ? palette.accent.withValues(alpha: 0.7)
-              : const Color(0x00000000);
+              : palette.glassBorder;
           return Transform.scale(
             scale: 1.0 - 0.03 * state.pressed,
             child: Container(
@@ -1205,6 +1223,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                   child: GlassPanel(
                     strong: true,
                     radius: AppRadius.m,
+                    blur: 20,
                     padding: const EdgeInsets.symmetric(vertical: 5),
                     child: ConstrainedBox(
                       constraints:
